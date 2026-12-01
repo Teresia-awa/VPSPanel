@@ -6,26 +6,38 @@ namespace VPSPanel.Desktop;
 
 public partial class App : Application
 {
-    private static string SettingsFile => Path.Combine(LocalSettings.DataDirectory, "appearance.json");
     internal LocalSettings Preferences { get; private set; } = new();
 
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
-        try { Preferences = LocalSettings.Load(SettingsFile); }
+        LocalPaths paths;
+        string[] remaining;
+        try
+        {
+            paths = LocalPaths.Resolve(e.Args, out remaining);
+            paths.CheckRepositoryLaunch(AppContext.BaseDirectory);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or IOException)
+        {
+            MessageBox.Show(ex is ArgumentException ? ex.Message : "请检查数据目录路径。", "VPS 代理管理面板");
+            Shutdown(2);
+            return;
+        }
+        try { Preferences = LocalSettings.Load(paths.AppearanceFile); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             MessageBox.Show("外观设置读取失败，本次跟随系统。", "VPS 代理管理面板");
         }
         ApplyTheme(Preferences.Theme);
-        MainWindow = e.Args.Contains("--demo") ? new MainWindow(PanelSession.Demo(Path.Combine(LocalSettings.DataDirectory,"demo"))) {Title="VPS 代理管理面板 · 离线演示"} : new MainWindow();
+        MainWindow = new MainWindow(remaining.Contains("--demo") ? PanelSession.Demo(paths) : new PanelSession(paths));
         MainWindow.Show();
     }
 
-    internal void ChangeTheme(Appearance theme)
+    internal void ChangeTheme(Appearance theme, LocalPaths paths)
     {
         var next = Preferences with { Theme = theme };
-        next.Save(SettingsFile);
+        next.Save(paths.AppearanceFile);
         Preferences = next;
         ApplyTheme(theme);
     }

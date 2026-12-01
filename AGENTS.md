@@ -60,6 +60,7 @@
 │   └── VPSPanel.Tests/     # 单元测试与集成测试
 ├── .githooks/              # 入库 Git 钩子（pre-commit / pre-push）
 ├── scripts/                # 一键构建、测试、桌面端打包与 Linux 交叉编译脚本
+├── VPSPanel-Releases/      # 本机版本发布目录，按版本归档成品
 └── VPS.md                  # 唯一功能规格与验收清单
 ```
 
@@ -71,3 +72,10 @@
   - 发布 Linux 单文件骨架：[scripts/publish-relay.ps1](scripts/publish-relay.ps1)，默认 linux-x64，可指定 linux-arm64
   - 单独验证 Git 钩子：`dotnet test --filter FullyQualifiedName~GitHookTests`。测试在临时本地仓库直接调用 pre-push 钩子检查待推送历史。
   - 本机登记需要保护的地址或链接：`dotnet run --project src/VPSPanel.Guard -- register`，按提示隐藏输入。登记文件使用当前 Windows 用户的 DPAPI 保护。
+
+## 6. 安装包与版本归档
+
+- 每次打包完成后，将验收通过的最终文件归入**项目根目录**的 `VPSPanel-Releases/v<版本号>/`。例如 v1.1.0 使用 `VPSPanel-Releases/v1.1.0/`。每个正式版本单独建目录，保留已发布版本的原件。
+- 同一版本的桌面包和离线恢复材料包放在同一层，文件名区分用途、系统和架构，例如 `VPSPanel-Desktop-win-x64.zip` 和 `VPSPanel-Recovery-linux-x64.zip`。同目录保存 `ReleaseNotes-v<版本号>.md` 和 `SHA256SUMS.txt`，交付前逐包核对 SHA-256。
+- 构建和打包的过程文件按用途归类。日常编译输出沿用 `publish/`；需要留存的打包脚本副本、日志、测试截图和解包验收副本放在 `VPSPanel-Releases/_local-build/v<版本号>-<短提交号>/`。
+- `VPSPanel-Releases/` 由 Git 忽略。源码仓库中的版本说明沿用 `docs/releases/`。

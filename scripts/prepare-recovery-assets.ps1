@@ -1,7 +1,8 @@
 param([Parameter(Mandatory=$true)][string]$Xray,[Parameter(Mandatory=$true)][string]$GeoDirectory,
-    [string]$Destination=(Join-Path $env:LOCALAPPDATA 'VPSPanel/recovery-assets'),[string]$Distribution='Ubuntu',
+    [string]$Destination,[string]$Distribution='Ubuntu',
     [ValidateSet('linux-x64','linux-arm64')][string]$Runtime='linux-x64')
 $ErrorActionPreference='Stop'
+if (!$Destination) { $Destination = & (Join-Path $PSScriptRoot 'get-development-assets.ps1') }
 $root=(Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 & dotnet publish (Join-Path $root src/VPSPanel.Relay) -c Release -r $Runtime --self-contained true -p:PublishSingleFile=true -o (Join-Path $root "publish/relay/$Runtime") --nologo
 if($LASTEXITCODE){throw 'Relay publish failed.'}

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text;
+using VPSPanel.Core;
 
 namespace VPSPanel.Tests;
 
@@ -38,6 +39,11 @@ public sealed class GitHookTests : IDisposable
         info.Environment["GIT_CONFIG_GLOBAL"] = Path.Combine(sandbox.FullName, "empty.gitconfig");
         info.Environment["GIT_ALLOW_PROTOCOL"] = "file";
         info.Environment["GIT_TERMINAL_PROMPT"] = "0";
+        info.Environment["VPSPANEL_DATA_DIR"] = Path.Combine(sandbox.FullName, "profile");
+        // A persistent build node started by the hook can retain the redirected pipe after Git exits.
+        info.Environment["MSBUILDDISABLENODEREUSE"] = "1";
+        info.Environment["DOTNET_CLI_USE_MSBUILD_SERVER"] = "0";
+        info.Environment["UseSharedCompilation"] = "false";
         foreach (var argument in arguments) info.ArgumentList.Add(argument);
         using var process = Process.Start(info)!;
         var output = process.StandardOutput.ReadToEndAsync();
@@ -47,6 +53,8 @@ public sealed class GitHookTests : IDisposable
             process.Kill(entireProcessTree: true);
             throw new TimeoutException("本地 Git 演练超时");
         }
+        if (!Task.WhenAll(output, error).Wait(TimeSpan.FromSeconds(10)))
+            throw new TimeoutException("本地 Git 钩子退出后仍有子进程占用输出。");
         return (process.ExitCode, output.Result + error.Result);
     }
 
@@ -58,6 +66,20 @@ public sealed class GitHookTests : IDisposable
     }
 
     private static string FakeLink => "https://example.invalid/" + "subscribe?token=" + Guid.NewGuid().ToString("N");
+
+    [Fact]
+    public void HookReadsOnlyTheRegistryPassedToTheChild()
+    {
+        var paths = new LocalPaths(Path.Combine(sandbox.FullName, "profile"));
+        string marker = Guid.NewGuid().ToString("N");
+        new ProtectedTerms(paths.GuardDirectory).Register(marker);
+        File.WriteAllText(Path.Combine(work, "README.md"), marker);
+        Good("add", ".");
+        var rejected = Git("hook", "run", "pre-commit");
+        Assert.NotEqual(0, rejected.Exit);
+        Assert.Contains("本机登记的敏感信息", rejected.Output);
+        Assert.DoesNotContain(marker, rejected.Output);
+    }
 
     [Fact]
     public void OrdinaryAddIgnoresPrivateFilesAndCommitInspectsTheIndex()

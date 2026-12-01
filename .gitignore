@@ -4,6 +4,7 @@
 [Oo]bj/
 publish/
 artifacts/
+/VPSPanel-Releases/
 TestResults/
 *.user
 *.suo

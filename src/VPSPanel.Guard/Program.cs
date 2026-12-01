@@ -4,6 +4,14 @@ using VPSPanel.Core;
 
 try
 {
+    var paths = LocalPaths.Resolve(args, out args);
+    paths.CheckRepositoryLaunch(AppContext.BaseDirectory);
+    if (args is ["asset-cache"])
+    {
+        Console.WriteLine(paths.AssetCache);
+        return 0;
+    }
+    var registry = new ProtectedTerms(paths.GuardDirectory);
     if (args is ["register"])
     {
         if (Console.IsInputRedirected) throw new InvalidOperationException();
@@ -17,12 +25,12 @@ try
             if (key.Key == ConsoleKey.Backspace && value.Length > 0) value.Length--;
             else if (!char.IsControl(key.KeyChar)) value.Append(key.KeyChar);
         }
-        ProtectedTerms.Local.Register(value.ToString());
+        registry.Register(value.ToString());
         Console.WriteLine("\n已加密登记。");
         return 0;
     }
     if (args.Length != 2) throw new ArgumentException();
-    var audit = new GitInspection(args[1], new SecretScanner(ProtectedTerms.Local.Read()));
+    var audit = new GitInspection(args[1], new SecretScanner(registry.Read()));
     switch (args[0])
     {
         case "pre-commit": audit.Staged(); break;

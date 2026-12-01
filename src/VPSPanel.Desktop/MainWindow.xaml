@@ -84,6 +84,8 @@
               </StackPanel>
             </DockPanel>
           </Border>
+          <TextBlock Text="当前数据目录" FontWeight="SemiBold" Margin="0,16,0,4"/>
+          <TextBlock x:Name="DataDirectoryText" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
           <TextBlock Text="分流" FontWeight="SemiBold" Margin="0,16,0,8"/>
           <Border Style="{StaticResource PanelCard}"><StackPanel>
             <Label Content="出口不可用时" FontWeight="SemiBold" Padding="0" Target="{Binding ElementName=FailurePicker}"/>

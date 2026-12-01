@@ -12,5 +12,6 @@
     <Compile Remove="Windows/*.cs" />
   </ItemGroup>
   <ItemGroup><EmbeddedResource Include="Migration/install.sh" LogicalName="VPSPanel.install.sh" /></ItemGroup>
+  <ItemGroup><InternalsVisibleTo Include="VPSPanel.Tests" /></ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-windows'"><EmbeddedResource Include="Windows/publication.py" LogicalName="VPSPanel.publication.py" /></ItemGroup>
 </Project>

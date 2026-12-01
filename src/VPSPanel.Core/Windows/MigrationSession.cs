@@ -16,17 +16,8 @@ public sealed record RestoreResult(string? DnsName,string[] Links)
 }
 public sealed partial class PanelSession
 {
-    public string BackupDirectory=>Path.Combine(directory,"backups");
-    private static readonly string[] InstallationFiles=["xray","relay","geoip.dat","geosite.dat"];
-    public string AssetDirectory
-    {
-        get
-        {
-            string bundled=Path.Combine(AppContext.BaseDirectory,"recovery-assets");
-            return File.Exists(Path.Combine(bundled,"assets.json")) && InstallationFiles.All(n=>File.Exists(Path.Combine(bundled,n)))
-                ? bundled : Path.Combine(LocalSettings.DataDirectory,"recovery-assets");
-        }
-    }
+    public string BackupDirectory => paths.BackupDirectory;
+    public string AssetDirectory => paths.FindRecoveryAssets(AppContext.BaseDirectory);
 
     private sealed class MaterialException(string message):PanelException(message);
     private static async Task<byte[]> ReadInstallationFile(string folder,string name,CancellationToken token)
@@ -37,10 +28,10 @@ public sealed partial class PanelSession
         }
         catch(UnauthorizedAccessException){throw new MaterialException($"无法读取离线安装材料 {name}，请检查目录权限。");}
     }
-    private string HistoryFile=>Path.Combine(directory,"migration-history.json");
+    private string HistoryFile=>paths.MigrationHistory;
     public MigrationEvent[] History()=>File.Exists(HistoryFile)?JsonSerializer.Deserialize<MigrationEvent[]>(File.ReadAllText(HistoryFile))??[]:[];
     private void Record(string action,string status){
-        Directory.CreateDirectory(directory);
+        Directory.CreateDirectory(paths.DataDirectory);
         string temp=HistoryFile+"."+Guid.NewGuid().ToString("N");
         try{File.WriteAllText(temp,JsonSerializer.Serialize(History().Prepend(new(DateTimeOffset.Now,action,status)).Take(30)));
             File.Move(temp,HistoryFile,true);}finally{File.Delete(temp);}
@@ -65,7 +56,7 @@ public sealed partial class PanelSession
     }
     private string DemoSource(ManagedHost host)
     {
-        string file=Path.Combine(directory,"demo-ingress.dpapi");
+        string file=paths.DemoIngress;
         if(File.Exists(file))return Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(file),null,DataProtectionScope.CurrentUser));
         var key=new X25519PrivateKeyParameters(RandomNumberGenerator.GetBytes(32),0);
         var id=Guid.NewGuid().ToString();
@@ -174,7 +165,7 @@ public sealed partial class PanelSession
             var sourceFiles=transport==null?new Dictionary<string,string>():await SourceAssets(transport,h,ct);
             if(raw.Contains("\"ext:",StringComparison.OrdinalIgnoreCase)||raw.Contains("\"ext-ip:",StringComparison.OrdinalIgnoreCase))
                 throw new PanelException("源配置引用了自定义外部 Geo 文件，请先将该依赖纳入迁移清单。");
-            foreach(var name in InstallationFiles){
+            foreach(var name in LocalPaths.InstallationFiles){
                 byte[] data=await ReadInstallationFile(assets,name,ct);
                 if(!hashes.TryGetValue(name,out var expected)||!Convert.ToHexString(SHA256.HashData(data)).Equals(expected,StringComparison.OrdinalIgnoreCase))
                     throw new MaterialException($"离线安装材料 {name} 的 SHA-256 与清单不一致，请重新准备材料。");
@@ -234,7 +225,7 @@ public sealed partial class PanelSession
         if(!ExitProfile.ValidHost(newAddress))throw new PanelException("请填写新主机对客户端公开的地址。");
         target.Validate();
         if(direct!=null && (target.User.Length==0||!ExitProfile.ValidHost(target.Host)))throw new PanelException("请填写直连用户名和主机地址。");
-        new ProtectedTerms(Path.Combine(directory,"guard")).Register(target.Host);
+        new ProtectedTerms(paths.GuardDirectory).Register(target.Host);
         ISshTransport transport=direct==null?sshFactory?.Invoke(target)??new OpenSsh(target):new DirectSsh(target,direct,access,ConfirmFingerprint);
         string? stage=null;bool dispatched=false;string receipt="";
         var local=Directory.CreateTempSubdirectory("vpspanel-installer-");
@@ -287,7 +278,7 @@ public sealed partial class PanelSession
                 _=>"尚未收到目标机完成回执，请核对恢复历史和目标服务。"});
             var dst=target with{Service="vpspanel-restored-xray"};
             string key=(direct==null?"":"direct:")+JsonSerializer.Serialize(dst);
-            var geoSet=Guid.NewGuid();string geo=Path.Combine(directory,"geo",geoSet.ToString("N"));Directory.CreateDirectory(geo);
+            var geoSet=Guid.NewGuid();string geo=Path.Combine(paths.GeoDirectory,geoSet.ToString("N"));Directory.CreateDirectory(geo);
             foreach(var name in new[]{"geoip.dat","geosite.dat"})File.WriteAllBytes(Path.Combine(geo,name),restored.Files["relay-"+name]);
             Write(key,new(dst,restored.Manifest.XrayVersion,"/var/lib/vpspanel/xray","/var/lib/vpspanel/xray.json",DateTimeOffset.Now,true,
                 profile.Workspace,"/var/lib/vpspanel",direct?.Profile,profile.Policy,profile.Total,geoSet,

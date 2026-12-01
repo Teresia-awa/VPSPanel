@@ -26,12 +26,13 @@ public partial class MainWindow : Window
         _ => "数据格式或操作异常。请核对配置再重试。"
     };
 
-    public MainWindow() : this(new PanelSession(LocalSettings.DataDirectory)) { }
-
     internal MainWindow(PanelSession session)
     {
         this.session=session;
         InitializeComponent();
+        if (session.IsDemo) Title += " · 离线演示";
+        if (session.Paths.IsDevelopment) Title += " [DEV]";
+        DataDirectoryText.Text = session.Paths.DataDirectory;
         UpdateOverviewTheme();
         ThemePicker.SelectedValue = Panel.Preferences.Theme.ToString();
         try { session.Load(); }
@@ -199,7 +200,7 @@ public partial class MainWindow : Window
     {
         if (!Enum.TryParse<Appearance>(ThemePicker.SelectedValue as string, out var theme)
             || theme == Panel.Preferences.Theme) return;
-        try { Panel.ChangeTheme(theme); }
+        try { Panel.ChangeTheme(theme, session.Paths); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             ThemePicker.SelectedValue = Panel.Preferences.Theme.ToString();

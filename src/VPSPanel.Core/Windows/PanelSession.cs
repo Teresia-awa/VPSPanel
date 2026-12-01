@@ -21,15 +21,17 @@ public sealed record ManagedHost(SshTarget Target, string Version, string Binary
 }
 public sealed record ConnectionBook(int Revision, string? Selected, Dictionary<string, ManagedHost> Hosts);
 
-public sealed partial class PanelSession(string directory, Func<SshTarget, OpenSsh>? sshFactory = null)
+public sealed partial class PanelSession(LocalPaths paths, Func<SshTarget, OpenSsh>? sshFactory = null)
 {
-    private string FileName => Path.Combine(directory, "connections.dpapi");
+    public PanelSession(string directory, Func<SshTarget, OpenSsh>? sshFactory = null)
+        : this(new LocalPaths(directory), sshFactory) { }
+    public LocalPaths Paths => paths;
     private ConnectionBook book = new(0, null, []);
     public ManagedHost? Current => book.Selected == null ? null : book.Hosts[book.Selected];
     public event Action? Changed;
-    public string GeoDirectory => Current?.GeoSet is Guid id ? Path.Combine(directory,"geo",id.ToString("N")) : Path.Combine(directory,"geo");
+    public string GeoDirectory => Current?.GeoSet is Guid id ? Path.Combine(paths.GeoDirectory,id.ToString("N")) : paths.GeoDirectory;
     public Func<HostFingerprint, bool>? ConfirmFingerprint { get; set; }
-    private readonly DirectAccess access = new(directory);
+    private readonly DirectAccess access = new(paths);
     private (SshTarget Target, DirectLogin Credentials)? activeLogin;
     public void ClearSessionCredentials() => activeLogin = null;
     public bool HasSavedPassword(SshTarget target) => access.SavedSecret(target) != null;
@@ -38,7 +40,7 @@ public sealed partial class PanelSession(string directory, Func<SshTarget, OpenS
     private ConnectionBook ReadBook()
     {
         byte[] encrypted;
-        try { encrypted = File.ReadAllBytes(FileName); }
+        try { encrypted = File.ReadAllBytes(paths.ConnectionsFile); }
         catch (FileNotFoundException) { return new(0, null, []); }
         catch (DirectoryNotFoundException) { return new(0, null, []); }
         var plain = ProtectedData.Unprotect(encrypted, null, DataProtectionScope.CurrentUser);
@@ -68,7 +70,7 @@ public sealed partial class PanelSession(string directory, Func<SshTarget, OpenS
             if (target.User.Length == 0 || !ExitProfile.ValidHost(target.Host))
                 throw new PanelException("主机直连需要有效的主机 IP 或域名和 SSH 用户名。");
             target = target with { Port = target.Port ?? 22 };
-            new ProtectedTerms(Path.Combine(directory, "guard")).Register(target.Host);
+            new ProtectedTerms(paths.GuardDirectory).Register(target.Host);
             if (!direct.Remember && direct.Profile.KeyFile == null) ForgetPassword(target);
             if (direct.Profile.KeyFile == null && direct.Secret.Length == 0)
             {
@@ -293,21 +295,21 @@ public sealed partial class PanelSession(string directory, Func<SshTarget, OpenS
 
     private void Write(string key, ManagedHost host)
     {
-        Directory.CreateDirectory(directory);
-        using (File.Open(Path.Combine(directory, "connections.lock"), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None))
+        Directory.CreateDirectory(paths.DataDirectory);
+        using (File.Open(paths.ConnectionLock, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None))
         {
             if (ReadBook().Revision != book.Revision)
                 throw new PanelException("另一个窗口已更新本机配置，请重新打开面板。");
             var next = new ConnectionBook(book.Revision + 1, key, new(book.Hosts) { [key] = host });
             var terms = host.Workspace.Items.SelectMany(e => e.Aliases.Append(e.Host).Append(e.Sni)
                 .Concat(e.Secret.Length >= 8 ? [e.Secret] : Array.Empty<string>())).Append(host.Target.Host);
-            new ProtectedTerms(Path.Combine(directory, "guard")).RegisterMany(terms);
+            new ProtectedTerms(paths.GuardDirectory).RegisterMany(terms);
             var plain = JsonSerializer.SerializeToUtf8Bytes(next);
-            var temporary = FileName + "." + Guid.NewGuid().ToString("N");
+            var temporary = paths.ConnectionsFile + "." + Guid.NewGuid().ToString("N");
             try
             {
                 File.WriteAllBytes(temporary, ProtectedData.Protect(plain, null, DataProtectionScope.CurrentUser));
-                File.Move(temporary, FileName, overwrite: true);
+                File.Move(temporary, paths.ConnectionsFile, overwrite: true);
                 book = next;
             }
             finally { CryptographicOperations.ZeroMemory(plain); File.Delete(temporary); }

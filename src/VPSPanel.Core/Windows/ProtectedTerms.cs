@@ -5,7 +5,6 @@ namespace VPSPanel.Core;
 
 public sealed class ProtectedTerms(string directory)
 {
-    public static ProtectedTerms Local => new(Path.Combine(LocalSettings.DataDirectory, "guard"));
     private string FileName => Path.Combine(directory, "registered.dpapi");
 
     public string[] Read()

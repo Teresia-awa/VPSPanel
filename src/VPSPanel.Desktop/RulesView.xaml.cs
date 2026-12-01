@@ -142,7 +142,7 @@ public partial class RulesView : UserControl
     private void Export(object s, RoutedEventArgs e) => Run(() =>
     {
         var update = session.RuleUpdate();
-        var picker = new SaveFileDialog { Filter = "规则方案|*.json", FileName = "rules.json", InitialDirectory = LocalSettings.DataDirectory };
+        var picker = new SaveFileDialog { Filter = "规则方案|*.json", FileName = "rules.json", InitialDirectory = session.Paths.DataDirectory };
         if (picker.ShowDialog() == true) File.WriteAllText(picker.FileName, JsonSerializer.Serialize(update, new JsonSerializerOptions { WriteIndented = true }));
     });
     private async void ApplyLab(object sender, RoutedEventArgs e)

@@ -76,7 +76,7 @@ public sealed class MigrationTests
     [MigrationFact] public async Task RestoreCleanSystemThenRejectBrokenReplacement()
     {
         string cfg=Environment.GetEnvironmentVariable("VPSPANEL_LOOPBACK_CONFIG")!;
-        string assets=Environment.GetEnvironmentVariable("VPSPANEL_MIGRATION_ASSETS")!;
+        string assets=MigrationFactAttribute.FixtureAssets!;
         var folder=Directory.CreateTempSubdirectory("panel-recovery-");
         string secret=Guid.NewGuid().ToString("N");
         try{
@@ -363,5 +363,23 @@ public sealed class MigrationTests
 }
 public sealed class MigrationFactAttribute:FactAttribute
 {
-    public MigrationFactAttribute(){if(string.IsNullOrEmpty(Environment.GetEnvironmentVariable("VPSPANEL_MIGRATION_ASSETS")))Skip="需要隔离的 systemd 迁移目标。";}
+    internal static string? FixtureAssets
+    {
+        get
+        {
+            string? config = Environment.GetEnvironmentVariable("VPSPANEL_LOOPBACK_CONFIG");
+            string? supplied = Environment.GetEnvironmentVariable("VPSPANEL_MIGRATION_ASSETS");
+            if (string.IsNullOrEmpty(config) || string.IsNullOrEmpty(supplied)) return null;
+            var fixture = new FileInfo(config).Directory;
+            if (fixture?.Parent == null || Path.GetRelativePath(Path.GetTempPath(), fixture.Parent.FullName) != "." ||
+                !fixture.Name.StartsWith("VPSPanel-loopback-", StringComparison.OrdinalIgnoreCase)) return null;
+            string expected = Path.Combine(fixture.FullName, "recovery-assets");
+            return Path.GetRelativePath(expected, supplied) == "." ? expected : null;
+        }
+    }
+
+    public MigrationFactAttribute()
+    {
+        if (FixtureAssets == null) Skip = "需要隔离的 systemd 迁移目标及夹具内的临时材料。";
+    }
 }

@@ -42,6 +42,10 @@ public sealed class DesktopFlowTests
                     var session = new PanelSession(directory.FullName, t => new OpenSsh(t, config));
                     var window = new MainWindow(session);
                     window.ApplyTemplate();
+                    Assert.EndsWith("[DEV]", window.Title);
+                    Assert.Equal(session.Paths.DataDirectory, window.DataDirectoryText.Text);
+                    window.ThemePicker.SelectedValue = "Dark";
+                    Assert.Equal(Appearance.Dark, LocalSettings.Load(session.Paths.AppearanceFile).Theme);
                     var home = window.HomePage;
                     Click(window.Overview.ConnectButton);
                     Assert.Equal(Visibility.Visible,home.Visibility);
@@ -108,6 +112,11 @@ public sealed class DesktopFlowTests
                     var demoSession=PanelSession.Demo(Path.Combine(directory.FullName,"demo"));
                     var demo=new MainWindow(demoSession){Left=-20000,Top=-20000,WindowStartupLocation=WindowStartupLocation.Manual,ShowActivated=false};
                     demo.Show();
+                    Assert.Contains("离线演示", demo.Title);
+                    Assert.Equal(demoSession.Paths.DataDirectory, demo.DataDirectoryText.Text);
+                    demo.ThemePicker.SelectedValue = "Light";
+                    Assert.Equal(Appearance.Light, LocalSettings.Load(demoSession.Paths.AppearanceFile).Theme);
+                    Assert.Equal(Appearance.Dark, LocalSettings.Load(session.Paths.AppearanceFile).Theme);
                     demo.HomePage.SnapshotTabs.SelectedIndex=2;
                     demo.RulesPage.Target.Text="unlisted.example";
                     Assert.Contains("健康候选：A、B",demo.RulesPage.Preview.Text);
@@ -238,7 +247,7 @@ public sealed class DesktopFlowTests
                     Assert.DoesNotContain(demoSession.Current.Policy.Groups,g=>g.Id==groupId);
                     var kept=demoSession.Current.Policy.Rules.Single(r=>r.Name=="本地测试规则");
                     Assert.Null(kept.Group);Assert.False(kept.Enabled);Assert.Contains("full:sample.example",kept.Entries);
-                    if(Environment.GetEnvironmentVariable("VPSPANEL_MIGRATION_ASSETS") is string assets){
+                    if(MigrationFactAttribute.FixtureAssets is string assets){
                         demo.Nav.SelectedIndex=3;demo.UpdateLayout();
                         var migration=demo.MigrationPage;
                         migration.Direct.IsChecked=true;migration.KeyMode.IsChecked=true;

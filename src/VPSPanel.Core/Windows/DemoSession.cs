@@ -6,9 +6,10 @@ namespace VPSPanel.Core;
 public sealed partial class PanelSession
 {
     public bool IsDemo { get; private init; }
-    public static PanelSession Demo(string directory)
+    public static PanelSession Demo(string directory) => Demo(new LocalPaths(directory));
+    public static PanelSession Demo(LocalPaths paths)
     {
-        var session = new PanelSession(directory) { IsDemo = true };
+        var session = new PanelSession(paths) { IsDemo = true };
         session.Load();
         if (session.Current != null) return session;
         var exits = new[] { "A", "B" }.Select(id => new ExitProfile { Id = id, Name = "演示出口 " + id, Host = id.ToLowerInvariant() + ".example.invalid", Sni = "example.invalid", Secret = Guid.NewGuid().ToString("N") }).ToArray();

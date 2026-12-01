@@ -9,6 +9,7 @@ $ErrorActionPreference = 'Stop'
 if ($Distribution -notmatch '^[\w.-]+$') { throw 'Invalid WSL distribution name.' }
 $work = [IO.Directory]::CreateDirectory((Join-Path ([IO.Path]::GetTempPath()) ('VPSPanel-loopback-' + [guid]::NewGuid().ToString('N')))).FullName
 $oldMigration=$env:VPSPANEL_MIGRATION_ASSETS
+$oldData=$env:VPSPANEL_DATA_DIR
 $oldRelay = $env:VPSPANEL_LAB_RELAY
 $oldConfig = $env:VPSPANEL_LOOPBACK_CONFIG
 $daemon = $null
@@ -18,6 +19,8 @@ function LinuxPath([string]$path) {
     $result.Trim()
 }
 try {
+    $env:VPSPANEL_DATA_DIR = Join-Path $work 'profile'
+    $env:VPSPANEL_MIGRATION_ASSETS = $null
     $fixture = LinuxPath $PSScriptRoot
     $bridge = LinuxPath $work
     $key = Join-Path $work client
@@ -55,7 +58,11 @@ Host phase2-lab phase2-agent
   ProxyCommand C:/Windows/System32/wsl.exe -d $Distribution -u root -- nsenter -t $nsId -m -n nc 127.0.0.1 26442
 "@ | Set-Content "$work/config" -Encoding utf8
     if($RecoveryAssets){
-        $env:VPSPANEL_MIGRATION_ASSETS=(Resolve-Path -LiteralPath $RecoveryAssets).Path
+        $tempAssets = [IO.Directory]::CreateDirectory((Join-Path $work 'recovery-assets')).FullName
+        foreach ($name in 'assets.json','xray','relay','geoip.dat','geosite.dat') {
+            Copy-Item -LiteralPath (Join-Path $RecoveryAssets $name) -Destination $tempAssets
+        }
+        $env:VPSPANEL_MIGRATION_ASSETS=$tempAssets
         @"
 Host phase4-target
   HostName 127.0.0.1
@@ -77,6 +84,7 @@ Host phase4-target
     if ($LASTEXITCODE) { throw 'Phase 2 tests failed.' }
 } finally {
     $env:VPSPANEL_MIGRATION_ASSETS=$oldMigration
+    $env:VPSPANEL_DATA_DIR=$oldData
     $env:VPSPANEL_LAB_RELAY=$oldRelay
     $env:VPSPANEL_LOOPBACK_CONFIG = $oldConfig
     [IO.File]::WriteAllText((Join-Path $work stop),'')

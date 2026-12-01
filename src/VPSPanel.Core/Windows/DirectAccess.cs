@@ -17,7 +17,7 @@ public sealed class DirectLogin(DirectProfile profile, string secret, bool remem
 
 public sealed record HostFingerprint(string Host, int Port, string Algorithm, string Sha256);
 
-internal sealed class DirectAccess(string directory)
+internal sealed class DirectAccess(LocalPaths paths)
 {
     internal static string Endpoint(SshTarget target)
     {
@@ -25,7 +25,7 @@ internal sealed class DirectAccess(string directory)
         return $"[{host}]:{target.Port ?? 22}";
     }
     private static string Account(SshTarget target) => Endpoint(target) + "/" + target.User;
-    private string VaultPath => Path.Combine(directory, "direct-access.dpapi");
+    private string VaultPath => paths.CredentialsFile;
     private sealed record Vault(Dictionary<string, string> Pins, Dictionary<string, string> Logins);
     private Vault Read()
     {
@@ -39,7 +39,7 @@ internal sealed class DirectAccess(string directory)
     }
     private void Update(Func<Vault, bool> change)
     {
-        Directory.CreateDirectory(directory);
+        Directory.CreateDirectory(paths.DataDirectory);
         using var writer = File.Open(VaultPath + ".lock", FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
         var vault = Read();
         if (!change(vault)) return;

@@ -109,7 +109,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\publish-desktop.ps
 .\scripts\prepare-recovery-assets.ps1 -Xray .\materials\xray -GeoDirectory .\materials
 ```
 
-脚本编译并核验 Relay，把清单与安装件放入本机私有目录。随后重新打包桌面端可将材料随程序携带。已携带完整材料的桌面程序可直接使用。
+脚本编译并核验 Relay，默认把清单与安装件放入 `%LOCALAPPDATA%\VPSPanel-Dev\recovery-assets\`。可用 `-Destination` 指定输出目录。常规桌面打包从开发缓存收集完整材料，演示打包跳过材料。正式程序优先使用随包完整材料。
 
 恢复时先点「仅校验恢复包」，再选择目标 VPS 的 SSH 登录方式。自动恢复支持同架构、采用 systemd 的 Linux 和普通 TCP VLESS REALITY 用户入口。目标机需有 root 登录、SSH/SFTP、Python 3、util-linux 和 GNU 基础工具。程序上传材料、静态校验、启动并验证线路。原客户端连接旧 IP 时可复制新地址链接，使用自有域名时按提示更新 DNS。最后从实际客户端复测公网入口。SSH 私钥留在本机，新机登录凭据单独指定。
 
@@ -123,7 +123,21 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\publish-desktop.ps
 | `src/VPSPanel.Guard` | 提交前检查暂存内容，推送前检查待发布提交的历史 |
 | `tests/`、`scripts/` | 单元测试、隔离线路验收，以及构建和发布脚本 |
 
-本机偏好、连接资料和草稿保存在 `%LOCALAPPDATA%\VPSPanel\`。记住的直连密码使用当前 Windows 用户的 DPAPI 加密。用 Git 克隆后，运行「构建与测试.cmd」即可启用项目的 Git 钩子。发布目录、私钥、迁移包和运行数据均应保存在版本管理之外。
+独立正式版继续使用 `%LOCALAPPDATA%\VPSPanel\` 保存偏好、连接资料和草稿。记住的直连密码使用当前 Windows 用户的 DPAPI 加密。
+
+| 本地运行方式 | 默认数据目录（位于 `%LOCALAPPDATA%`） | 默认备份目录 |
+| --- | --- | --- |
+| 独立 Release | `VPSPanel` | 数据目录内的 `backups` |
+| 仓库 Debug | `VPSPanel-Dev` | `%LOCALAPPDATA%\VPSPanelBackups-Dev` |
+| 双击「本地演示.cmd」 | `VPSPanel-Demo` | 演示目录内的 `backups` |
+
+打开「设置」可查看当前数据目录。Debug、演示和指定目录启动的窗口标题带有 **[DEV]**。命令行 `--data-dir` 优先于环境变量 `VPSPANEL_DATA_DIR`。自定义目录的备份保存在其 `backups` 子目录，演示在指定根下另用 `demo` 子目录。仓库内的 Release 需要指定开发目录才能启动，例如在 PowerShell 中运行：
+
+```powershell
+dotnet run --project src/VPSPanel.Desktop -c Release -- --data-dir "$env:LOCALAPPDATA\VPSPanel-Dev"
+```
+
+「构建与测试.cmd」启用仓库 Git 钩子。钩子和默认的 Guard 登记命令使用开发登记库，也可通过 `VPSPANEL_DATA_DIR` 选择同一套自定义资料。需要保护的值请在相应登记库中登记。发布目录、私钥、迁移包和运行数据均应保存在版本管理之外。
 
 本仓库源码采用 [MIT 许可](LICENSE)。离线材料和桌面依赖的许可随各自发布包提供。
 

@@ -7,9 +7,6 @@ public enum Appearance { System, Light, Dark }
 
 public sealed record LocalSettings(Appearance Theme = Appearance.System)
 {
-    public static string DataDirectory => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VPSPanel");
-
     private static readonly JsonSerializerOptions Options = new()
     {
         WriteIndented = true,
