@@ -22,6 +22,8 @@ internal sealed class Line(Lane lane)
     public long UpBytes, DownBytes, Assigned;
     public double UpRate, DownRate;
     public double Recovery;
+    public string? Challenger;
+    public int WinningRounds;
 }
 internal sealed class Lease : IDisposable
 {
@@ -49,6 +51,7 @@ internal sealed class RoutingRuntime
     private readonly Dictionary<string, Line> lines = [];
     private RuntimeState state = new(new(RoutingPolicy.Empty, [], new()), []);
     private RuleEngine engine = new(RoutingPolicy.Empty, new("."));
+    private readonly AffinityCache affinity = new(1024, TimeSpan.FromMinutes(10));
     private long sequence, lastTick = Stopwatch.GetTimestamp();
     internal SharedRates Rates { get; } = new();
 
@@ -63,6 +66,8 @@ internal sealed class RoutingRuntime
                 if (!lines.TryGetValue(lane.Tag, out var line)) lines[lane.Tag] = line = new(lane);
                 if (verified.Contains(lane.Tag)) { line.Healthy = true; line.Recovery = .25; line.Good = 2; }
             }
+            if (state.Plan.Policy.Scheduling != next.Plan.Policy.Scheduling)
+                foreach (var line in lines.Values) { line.Challenger = null; line.WinningRounds = 0; }
             state = next; engine = compiled; Rates.Configure(next.Plan);
             foreach (var session in sessions.Where(s => s.EncryptedDns && (!next.Plan.FollowHealthyDns || s.Line.Retired != null)))
                 session.Stop.Cancel();
@@ -77,18 +82,44 @@ internal sealed class RoutingRuntime
             var generations = lines.Values.Where(g => g.Lane.Id == e.Id).ToArray();
             return new LinkSample(e.Id, e.Direct, e.Enabled && line?.Healthy == true, line?.Baseline ?? 0,
                 line?.Latency ?? 0, line?.Failures ?? 0, generations.Sum(g => g.Rate), generations.Sum(g => g.Active), line?.Recovery ?? 0, line?.Assigned ?? 0,
-                generations.Sum(g => g.UpRate), generations.Sum(g => g.DownRate));
+                generations.Sum(g => g.UpRate), generations.Sum(g => g.DownRate))
+                { Scheduling = state.Plan.Policy.Scheduling, BetterExit = line?.WinningRounds >= 3 ? line.Challenger : null };
         }).ToArray();
         return new(DateTimeOffset.UtcNow, sequence, items)
         { SupportsDefaultRoute = true, SupportsExitFailover = true, SupportsEncryptedDnsRouting = true, SupportsDnsFailurePolicy = false, SupportsManagedDoh = true, SupportsSplitDoh = true };
     }
-    public RelaySnapshot Snapshot() { lock (gate) return Sample(); }
+    public RelaySnapshot Snapshot()
+    {
+        lock (gate) { var snapshot = Sample(); return snapshot with { Affinity = affinity.Snapshot(snapshot.Time) }; }
+    }
+    public void FinishProbeRound()
+    {
+        lock (gate)
+        {
+            var samples = Sample().Links.Where(l => !l.Direct && l.Healthy).ToDictionary(l => l.Id);
+            var best = samples.Values.MaxBy(l => l.Weight);
+            foreach (var lane in state.Lanes)
+            {
+                var line = lines[lane.Tag];
+                string? challenger = null;
+                if (samples.TryGetValue(lane.Id, out var current) && best != null && best.Id != lane.Id &&
+                    best.Weight >= 1.8 * current.Weight && (current.HealthScore < 75 || current.Active >= 8 || current.BytesPerSecond >= 1048576))
+                    challenger = best.Id;
+                line.WinningRounds = challenger == null ? 0 : challenger == line.Challenger ? Math.Min(3, line.WinningRounds + 1) : 1;
+                line.Challenger = challenger;
+            }
+        }
+    }
     public Lease Open(string target, bool udp, CancellationToken token, bool healthyDns = false)
     {
         lock (gate)
         {
             if (healthyDns && !state.Plan.FollowHealthyDns) throw new PanelException("加密 DNS 健康出口尚未启用。");
-            var decision = engine.Select(target, Sample(), healthyDns); sequence++;
+            var snapshot = Sample();
+            var decision = engine.Select(target, snapshot, healthyDns, key => affinity.Find(key, snapshot.Time));
+            sequence++;
+            if (decision.AffinityKey is { } binding && decision.Exit is { } chosen)
+                affinity.Bind(binding, chosen, snapshot.Time);
             if (decision.Error == null)
                 return Admit(state.Lanes.Single(l => l.Id == decision.Exit), udp, healthyDns, token);
             throw new PanelException(decision.Error);

@@ -73,6 +73,8 @@ public partial class MainWindow : Window
         loadingFailureChoices=true;
         try {
             var host=session.Current;
+            SchedulingPicker.IsEnabled = host != null;
+            SchedulingPicker.SelectedIndex = (int)(host?.Policy.Scheduling ?? SchedulingMode.LatencyFirst);
             FailurePicker.IsEnabled=host!=null;
             FailureNotice.Text=host==null?"请先在首页读取主机快照。":"";
             if(host==null){FailurePicker.ItemsSource=null;return;}
@@ -87,6 +89,14 @@ public partial class MainWindow : Window
             FailurePicker.ItemsSource=choices;
             FailurePicker.SelectedValue=policy;
         } finally { loadingFailureChoices=false; }
+    }
+    private void SchedulingChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (loadingFailureChoices || session?.Current is not {} host || SchedulingPicker.SelectedIndex < 0) return;
+        try {
+            session.SaveRules(host.Policy with { Scheduling = (SchedulingMode)SchedulingPicker.SelectedIndex }, host.Total ?? new());
+            FailureNotice.Text = "已保存调度策略。发布后对新会话生效。";
+        } catch (Exception ex) { RefreshFailureChoices(); FailureNotice.Text = Message(ex); }
     }
     private void FailureChanged(object sender,SelectionChangedEventArgs e)
     {

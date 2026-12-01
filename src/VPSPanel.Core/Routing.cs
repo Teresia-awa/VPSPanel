@@ -50,6 +50,8 @@ public sealed record RuleSet(string Id, string Name, bool Enabled, string[] Entr
 public sealed record SiteRule(string Id, string Name, bool Enabled, string? Group, string[] Entries, RouteAction Action, string? Exit);
 public sealed record RoutingPolicy(RuleSet[] Groups, SiteRule[] Rules)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public SchedulingMode Scheduling { get; init; }
     public static RoutingPolicy Empty => new([], []);
     // A final, explicit condition keeps the existing plan/backup format. Older Relays
     // reject this unknown condition during validation instead of silently using Auto.
@@ -116,7 +118,7 @@ public sealed record RoutingPolicy(RuleSet[] Groups, SiteRule[] Rules)
         var rules = keepRules
             ? Rules.Select(r => r.Group == id ? r with { Group = null, Entries = [.. group.Entries], Enabled = r.Enabled && group.Enabled } : r)
             : Rules.Where(r => r.Group != id);
-        return new(Groups.Where(g => g.Id != id).ToArray(), rules.ToArray());
+        return this with { Groups = Groups.Where(g => g.Id != id).ToArray(), Rules = rules.ToArray() };
     }
 }
 public sealed record Bandwidth(bool Enabled = false, double Upload = 0, double Download = 0)
@@ -195,13 +197,23 @@ public sealed record LinkSample(string Id, bool Direct, bool Healthy, double Bas
     double FailureRate, double BytesPerSecond, int Active, double Recovery, long Assigned,
     double? UploadBytesPerSecond = null, double? DownloadBytesPerSecond = null)
 {
-    [JsonIgnore]
-    public double Weight => Math.Max(.01, Recovery) /
-        (1 + 5 * Math.Max(0, LatencyMs / Math.Max(1, BaselineMs) - 1) + 9 * FailureRate
-           + .12 * Math.Log2(1 + Active) + .08 * Math.Log2(1 + BytesPerSecond / 131072));
+    public SchedulingMode Scheduling { get; init; }
+    public string? BetterExit { get; init; }
+    public double HealthScore => Healthy ? 100 * Math.Clamp(Recovery, .01, 1) /
+        (1 + 4 * Math.Max(0, LatencyMs / Math.Max(1, BaselineMs) - 1) + 8 * FailureRate) : 0;
+    public double Weight => EffectiveWeight(Scheduling);
+    internal double EffectiveWeight(SchedulingMode mode)
+    {
+        double latency = LatencyMs > 0 ? LatencyMs : 180;
+        double absolute = mode == SchedulingMode.LatencyFirst ? 1 + Math.Pow(latency / 75, 2) : 1 + latency / 170;
+        double load = (mode == SchedulingMode.LatencyFirst ? .15 : .55) * Math.Log2(1 + Active)
+            + (mode == SchedulingMode.LatencyFirst ? .12 : .4) * Math.Log2(1 + BytesPerSecond / 131072);
+        return HealthScore / (100 * absolute * (1 + load));
+    }
 }
 public sealed record RelaySnapshot(DateTimeOffset Time, long Sequence, LinkSample[] Links)
 {
+    public Dictionary<string, string>? Affinity { get; init; }
     public bool SupportsDefaultRoute { get; init; }
     public bool SupportsExitFailover { get; init; }
     public bool SupportsEncryptedDnsRouting { get; init; }
@@ -212,6 +224,7 @@ public sealed record RelaySnapshot(DateTimeOffset Time, long Sequence, LinkSampl
 }
 public sealed record Decision(string Rule, string Group, RouteAction Action, string? Exit, string[] Candidates, string? Error)
 {
+    [JsonIgnore] public string? AffinityKey { get; init; }
     public string? FailoverReason { get; init; }
 }
 
@@ -221,6 +234,7 @@ public sealed class RuleEngine
     private readonly Entry[] entries;
     private readonly SiteRule? defaultRule;
     private readonly ExitFailurePolicy onUnavailable;
+    private readonly SchedulingMode scheduling;
     public RuleEngine(RoutingPolicy policy, GeoCatalog geo, bool syntaxOnly = false)
     {
         if (policy.Rules.GroupBy(r => r.Id).Any(g => g.Count() != 1) || policy.Groups.GroupBy(g => g.Id).Any(g => g.Count() != 1))
@@ -228,6 +242,8 @@ public sealed class RuleEngine
         var groups = policy.Groups.ToDictionary(g => g.Id);
         defaultRule = policy.DefaultRule;
         onUnavailable = policy.OnUnavailable;
+        scheduling = policy.Scheduling;
+        if (!Enum.IsDefined(scheduling)) throw new PanelException("未知自动分摊策略。");
         var compiled = new List<Entry>();
         foreach (var rule in policy.Rules)
         {
@@ -273,7 +289,7 @@ public sealed class RuleEngine
         }
     }
 
-    public Decision Select(string target, RelaySnapshot snapshot, bool healthyDns = false)
+    public Decision Select(string target, RelaySnapshot snapshot, bool healthyDns = false, Func<string,string?>? lookup = null)
     {
         target = target.Trim();
         if (!IPAddress.TryParse(target, out var ip)) target = Domain(target);
@@ -286,8 +302,12 @@ public sealed class RuleEngine
         {
             if (via==RouteAction.Auto) {
                 var candidates=snapshot.Links.Where(l=>l.Healthy && !l.Direct).ToArray();
-                var chosen=candidates.MaxBy(l=>Rank(snapshot.Sequence,target,l))?.Id;
-                return new(name,group,via,chosen,candidates.Select(l=>l.Id).ToArray(),chosen==null?"自动分摊没有健康上游。":null);
+                string key = StickyTargets.Key(target);
+                string? boundId = lookup != null ? lookup(key) : snapshot.Affinity?.GetValueOrDefault(key);
+                var current = candidates.FirstOrDefault(l => l.Id == boundId);
+                var next = current == null ? candidates.MaxBy(l => Rank(key, l)) :
+                    candidates.FirstOrDefault(l => l.Id == current.BetterExit && l.EffectiveWeight(scheduling) >= 1.8 * current.EffectiveWeight(scheduling)) ?? current;
+                return new Decision(name,group,via,next?.Id,candidates.Select(l=>l.Id).ToArray(),next==null?"自动分摊没有健康上游。":null) { AffinityKey=key };
             }
             var bound=via==RouteAction.Direct ? snapshot.Links.FirstOrDefault(l=>l.Direct)?.Id : exit;
             return new(name,group,via,bound,[],snapshot.Links.Any(l=>l.Id==bound && l.Healthy)?null:"绑定出口不可用或尚无健康记录。");
@@ -306,10 +326,10 @@ public sealed class RuleEngine
         return backup with { FailoverReason=$"原出口 {primary.Exit??"中转直连"} 不可用，故障策略：{onUnavailable.Label}",
             Error=backup.Error==null?null:"故障策略无可用出口，连接已拒绝。"+backup.Error };
     }
-    private static double Rank(long sequence, string target, LinkSample link)
+    private double Rank(string target, LinkSample link)
     {
-        byte[] bytes = SHA256.HashData(Encoding.UTF8.GetBytes($"{sequence}|{target}|{link.Id}"));
+        byte[] bytes = SHA256.HashData(Encoding.UTF8.GetBytes($"{target}|{link.Id}"));
         double uniform = ((System.Buffers.Binary.BinaryPrimitives.ReadUInt64BigEndian(bytes) >> 11) + .5) / 9007199254740992d;
-        return Math.Log(uniform) / link.Weight;
+        return Math.Log(uniform) / link.EffectiveWeight(scheduling);
     }
 }

@@ -140,6 +140,7 @@ internal static class PlanChanges
             lines.Add($"出口不可用时　{old.Policy.OnUnavailable.Label} → {next.Policy.OnUnavailable.Label}");
         if(!oldRules.Select(r=>r.Id).SequenceEqual(newRules.Select(r=>r.Id)))
             lines.Add("匹配顺序　"+string.Join(" → ",newRules.Select(r=>r.Name).Append("默认："+fallback)));
+        if (old.Policy.Scheduling != next.Policy.Scheduling) lines.Add("自动分摊策略　" + (next.Policy.Scheduling == SchedulingMode.LatencyFirst ? "低延迟优先" : "均衡负载"));
         if(old.Total!=next.Total)lines.Add($"整体限速　{Rate(old.Total)} → {Rate(next.Total)}");
         if(!Equal(old.ManagedDohResolvers,next.ManagedDohResolvers))
             lines.Add(next.ManagedDohResolvers is { } resolvers

@@ -9,7 +9,7 @@ namespace VPSPanel.Desktop;
 
 public partial class DashboardView : UserControl
 {
-    private sealed record ExitRow(string Id,string Name,string Protocol,string Aliases,string Delay,string Health)
+    private sealed record ExitRow(string Id,string Name,string Protocol,string Aliases,string Delay,string Health,string Score)
     {
         public string Icon=>Health switch { "健康"=>"\uE930","不可用"=>"\uE7BA",_=>"\uECCA" };
     }
@@ -155,7 +155,8 @@ public partial class DashboardView : UserControl
             var name=(session.IsDemo?local?.Name:null)??profile?.Name??id;
             return new ExitRow(id,isDirect?"中转直连":name,isDirect?"直连":profile?.Protocol??"—",
                 isDirect?"—":aliases==null?"—":$"{aliases.Length} 个",link?.LatencyMs>0?$"{link.LatencyMs:F0} ms":"—",
-                link==null?"待采样":profile?.Enabled==false?"已停用":link.Healthy?"健康":"不可用");
+                link==null?"待采样":profile?.Enabled==false?"已停用":link.Healthy?"健康":"不可用",
+                link == null || sample?.Affinity == null || isDirect ? "—" : $"{link.HealthScore:F0} / {link.Weight:F3}");
         }).ToArray();
         ExitTable.ItemsSource=rows;HealthLines.ItemsSource=rows.Take(3);
         HealthEmpty.Visibility=TableEmpty.Visibility=rows.Length==0?Visibility.Visible:Visibility.Collapsed;

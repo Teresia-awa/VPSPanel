@@ -94,6 +94,7 @@
           <TextBlock x:Name="DataDirectoryText" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
           <TextBlock Text="分流" FontWeight="SemiBold" Margin="0,16,0,8"/>
           <Border Style="{StaticResource PanelCard}"><StackPanel>
+            <Label Content="自动分摊策略" Target="{Binding ElementName=SchedulingPicker}"/><ComboBox x:Name="SchedulingPicker" SelectionChanged="SchedulingChanged" Margin="0,0,0,8"><ComboBoxItem Content="低延迟优先"/><ComboBoxItem Content="均衡负载"/></ComboBox>
             <Label Content="出口不可用时" FontWeight="SemiBold" Padding="0" Target="{Binding ElementName=FailurePicker}"/>
             <TextBlock Text="绑定出口停用或探活失败时，新连接使用以下策略。直连从中转 VPS 发出。"
                        TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,4,0,8"/>

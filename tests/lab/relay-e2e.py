@@ -355,11 +355,13 @@ Path("watchdog.json").write_text(json.dumps(sys.argv[-4:]))
             assert route("fixed.invalid",entry_port)=="A"
             assert route("other.invalid",entry_port)=="B"
             with contextlib.ExitStack() as flows:assert udp_flow(flows,entry_port)()=="A-UDP"
-            normal=[route("default.invalid") for _ in range(40)]
+            normal=[route("site-%d.invalid" % i) for i in range(40)]
+            pinned=[route("default.invalid") for _ in range(16)]
+            assert len(set(pinned)) == 1
             assert "A" in normal and "B" in normal
             print("baseline A/B: %d/%d"%(normal.count("A"),normal.count("B")),flush=True)
             delay["A"]=.35
-            wait(lambda:status()["A"]["LatencyMs"]>140)
+            wait(lambda:status()["A"].get("BetterExit")=="B")
             results=[route("default.invalid") for _ in range(40)]
             assert results.count("B")>=30,results
             print("congestion: new connections B=%d/40"%results.count("B"),flush=True)

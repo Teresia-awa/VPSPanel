@@ -92,6 +92,7 @@
        <DataGridTextColumn Header="类型" Binding="{Binding Protocol}" ElementStyle="{StaticResource GridText}"/>
        <DataGridTextColumn Header="备用域名数" Binding="{Binding Aliases}" ElementStyle="{StaticResource GridText}"/>
        <DataGridTextColumn Header="往返延迟" Binding="{Binding Delay}" ElementStyle="{StaticResource GridText}"/>
+       <DataGridTextColumn Header="健康分 / 权重" Binding="{Binding Score}" ElementStyle="{StaticResource GridText}"/>
        <DataGridTemplateColumn Header="状态"><DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock VerticalAlignment="Center" Text="{Binding Health}" Style="{StaticResource HealthTint}" Margin="9,0"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
       </DataGrid.Columns>
      </DataGrid>

@@ -74,6 +74,7 @@ try
                 try { double ms = await Socks.Check(lane.Port, check, token, manager.CurrentPlan.HealthResolvers(lane.Id)); runtime.Observe(lane.Tag, true, ms); }
                 catch (Exception ex) when (ex is not OutOfMemoryException) { runtime.Observe(lane.Tag, false, null); }
             }));
+            runtime.FinishProbeRound();
             await Task.Delay(TimeSpan.FromSeconds(options.ProbeSeconds), token);
         }
     }
