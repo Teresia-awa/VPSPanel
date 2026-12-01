@@ -269,7 +269,7 @@ internal sealed class XrayManager(string dir, RelayOptions options, RoutingRunti
         foreach (var exit in plan.Exits)
         {
             exit.Limit.Validate(); var proto = exit.Outbound["protocol"]?.ToString();
-            if (string.IsNullOrWhiteSpace(exit.Id) || (exit.Direct ? proto != "freedom" : proto is not ("vless" or "hysteria")))
+            if (string.IsNullOrWhiteSpace(exit.Id) || (exit.Direct ? proto != "freedom" : !ExitProfile.SupportedOutbound(proto)))
                 throw new PanelException("出口类型与角色不匹配。");
         }
         if (plan.Policy.Rules.Any(r => r.Action == RouteAction.Fixed && !plan.Exits.Any(e => e.Id == r.Exit && !e.Direct)))

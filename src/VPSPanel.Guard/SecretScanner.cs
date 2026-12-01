@@ -10,6 +10,7 @@ public sealed class SecretScanner(IReadOnlyList<string> registered)
     [
         ("私钥", new(@"-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY(?: BLOCK)?-----", Flags)),
         ("节点分享链接", new(@"\b(?:hy2|hysteria2|vless|vmess|trojan|ss|ssr)://[^\s""'<>]+", Flags)),
+        ("代理链接内凭据", new(@"\bsocks5?://[^/\s""'<>@]+@", Flags)),
         ("订阅链接", new(@"https?://[^\s<>""']*(?:[?&](?:token|access_token|authkey|api_key|apikey|subscription_key|key)=|/(?:client/subscribe|subscription|subscribe|sub)/)[^&\s<>""']+", Flags)),
         ("链接内凭据", new(@"\b(?:ssh|sftp|https?|socks5)://[^/\s:@]+:[^/\s@]+@", Flags)),
         ("私钥文件", new(@"PuTTY-User-Key-File-[0-9]+:", Flags))

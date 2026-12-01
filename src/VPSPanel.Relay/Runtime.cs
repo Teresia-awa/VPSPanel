@@ -83,7 +83,7 @@ internal sealed class RoutingRuntime
             return new LinkSample(e.Id, e.Direct, e.Enabled && line?.Healthy == true, line?.Baseline ?? 0,
                 line?.Latency ?? 0, line?.Failures ?? 0, generations.Sum(g => g.Rate), generations.Sum(g => g.Active), line?.Recovery ?? 0, line?.Assigned ?? 0,
                 generations.Sum(g => g.UpRate), generations.Sum(g => g.DownRate))
-                { Scheduling = state.Plan.Policy.Scheduling, BetterExit = line?.WinningRounds >= 3 ? line.Challenger : null };
+                { Scheduling = state.Plan.Policy.Scheduling, SupportsUdp = e.Outbound["protocol"]?.ToString() != "http", BetterExit = line?.WinningRounds >= 3 ? line.Challenger : null };
         }).ToArray();
         return new(DateTimeOffset.UtcNow, sequence, items)
         { SupportsDefaultRoute = true, SupportsExitFailover = true, SupportsEncryptedDnsRouting = true, SupportsDnsFailurePolicy = false, SupportsManagedDoh = true, SupportsSplitDoh = true };
@@ -116,7 +116,7 @@ internal sealed class RoutingRuntime
         {
             if (healthyDns && !state.Plan.FollowHealthyDns) throw new PanelException("加密 DNS 健康出口尚未启用。");
             var snapshot = Sample();
-            var decision = engine.Select(target, snapshot, healthyDns, key => affinity.Find(key, snapshot.Time));
+            var decision = engine.Select(target, snapshot, healthyDns, key => affinity.Find(key, snapshot.Time), udp);
             sequence++;
             if (decision.AffinityKey is { } binding && decision.Exit is { } chosen)
                 affinity.Bind(binding, chosen, snapshot.Time);

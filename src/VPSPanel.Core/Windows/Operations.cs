@@ -50,12 +50,12 @@ public sealed partial class PanelSession
         }
         return new DirectSsh(target,login,access,ConfirmFingerprint);
     }
-    internal static RemoteState Classify(string? relay,bool xray)
+    internal static RemoteState Classify(string? relay,bool xray,bool currentFeatures=true)
     {
         if(relay==null)return xray?RemoteState.UnmanagedWithXray:RemoteState.NoXrayDetected;
         int diff=ReleaseVersion.Parse(relay).CompareTo(ReleaseVersion.Parse(RecoveryPackage.RelayVersion));
         if(diff>0)throw new PanelException("远端 Relay 比当前面板更新，请先更新面板。");
-        return diff==0?RemoteState.RelayUpToDate:RemoteState.RelayOutdated;
+        return diff==0 && currentFeatures?RemoteState.RelayUpToDate:RemoteState.RelayOutdated;
     }
     private const string DiscoverOperations="""
         set -eu
@@ -87,7 +87,9 @@ public sealed partial class PanelSession
                 if [ -n "$(systemctl show --property=FragmentPath --value "$s" 2>/dev/null || :)" ];then echo inactive;exit;fi
             done
         fi
-        printf 'ok|%s|%s\n' "$unit" "$v"
+        current=no
+        if [ -n "$v" ] && "$relay" capabilities 2>/dev/null | grep -qx multi-outbound;then current=yes;fi
+        printf 'ok|%s|%s|%s\n' "$unit" "$v" "$current"
         """;
     private static async Task<string> OpsShell(ISshTransport io,string script,string[] args,CancellationToken ct,bool privileged=false)
     {
@@ -102,11 +104,11 @@ public sealed partial class PanelSession
         var fields=(await io.Command("if [ \"$(id -u)\" = 0 ] || ! sudo -n true 2>/dev/null; then printf 'plain|'; "+sh+"; else printf 'sudo|'; sudo -n "+sh+"; fi",DiscoverOperations.ReplaceLineEndings("\n")+"\n",ct)).Trim().Split('|');
         bool sudo=fields[0]=="sudo";fields=fields.Skip(1).ToArray();
         if(fields is ["inactive"])throw new PanelException("发现已有的 Xray 程序或服务，但没有活动 Xray 进程。请核对或启动原服务后重新读取。");
-        if(fields.Length!=3 || fields[0]!="ok")throw new PanelException("发现残留安装或未归属 systemd 的 Xray，请先核对服务。");
+        if(fields.Length!=4 || fields[0]!="ok")throw new PanelException("发现残留安装或未归属 systemd 的 Xray，请先核对服务。");
         if(fields[2]!="" && fields[1]=="")throw new PanelException("已安装 Relay，但未发现运行中的 Xray，请检查服务。");
         var actual=fields[1]==""?target:target with{Service=fields[1]};actual.Validate();
         if(sudo)sudoTargets.Add(actual);else sudoTargets.Remove(actual);
-        return new(Classify(fields[2]==""?null:fields[2],fields[1]!=""),fields[2]==""?null:fields[2],actual);
+        return new(Classify(fields[2]==""?null:fields[2],fields[1]!="",fields[3]=="yes"),fields[2]==""?null:fields[2],actual);
     }
     internal const string Preflight="""
         set -eu

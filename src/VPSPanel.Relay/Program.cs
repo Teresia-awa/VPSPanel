@@ -9,19 +9,33 @@ using VPSPanel.Relay;
 try
 {
     if (args is ["version"]) { Console.WriteLine("VPSPanel.Relay "+RecoveryPackage.RelayVersion); return 0; }
-    if (args is ["capabilities"]) { Console.WriteLine("configurable-default"); Console.WriteLine("exit-failover"); Console.WriteLine("encrypted-dns-routing"); Console.WriteLine("split-doh"); Console.WriteLine("managed-layout"); Console.WriteLine("managed-doh"); return 0; }
+    if (args is ["capabilities"]) { Console.WriteLine("multi-outbound"); Console.WriteLine("sticky-routing"); Console.WriteLine("configurable-default"); Console.WriteLine("exit-failover"); Console.WriteLine("encrypted-dns-routing"); Console.WriteLine("split-doh"); Console.WriteLine("managed-layout"); Console.WriteLine("managed-doh"); return 0; }
     if (args is ["prepare-probe", var directory])
     {
         var state = Disk.Read<RuntimeState>(Path.Combine(directory, "committed.json"));
         if (state.Plan.ManagedDohResolvers == null) { Console.WriteLine("existing"); return 0; }
         var outbound = System.Text.Json.Nodes.JsonNode.Parse(Console.OpenStandardInput())!.AsObject();
-        var settings = outbound["settings"]!;
-        var endpoint = settings["vnext"] is System.Text.Json.Nodes.JsonArray list ? list[0]! : settings;
+        var endpoint = ExitProfile.Endpoints(outbound).Single();
         var hostname = endpoint["address"]!.ToString();
         var address = await BootstrapDns.Resolve(hostname, state.Plan.BootstrapDohResolvers ?? DohResolvers.Domestic, CancellationToken.None);
-        var stream = outbound["streamSettings"]!;
-        var tls = stream["security"]?.ToString() == "reality" ? stream["realitySettings"] : stream["tlsSettings"];
-        if (tls != null && string.IsNullOrEmpty(tls["serverName"]?.ToString())) tls["serverName"] = hostname;
+        if (outbound["streamSettings"] is System.Text.Json.Nodes.JsonObject stream && !IPAddress.TryParse(hostname,out _))
+        {
+            System.Text.Json.Nodes.JsonObject Options(string name) {
+                if (stream[name] is System.Text.Json.Nodes.JsonObject existingOptions) return existingOptions;
+                var added=new System.Text.Json.Nodes.JsonObject();stream[name]=added;return added;
+            }
+            string? security=stream["security"]?.ToString();
+            if (security is "tls" or "reality") {
+                var tls=Options(security+"Settings");
+                if(string.IsNullOrEmpty(tls["serverName"]?.ToString()))tls["serverName"]=hostname;
+            }
+            string? network=(stream["network"]??stream["method"])?.ToString();
+            if(network is "ws" or "grpc" or "xhttp" or "splithttp" or "httpupgrade") {
+                var transportOptions=Options(network+"Settings");
+                string field=network=="grpc"?"authority":"host";
+                if(string.IsNullOrEmpty(transportOptions[field]?.ToString()) && transportOptions["headers"]?["Host"]==null)transportOptions[field]=hostname;
+            }
+        }
         endpoint["address"] = address.ToString();
         Console.WriteLine(outbound.ToJsonString());
         return 0;

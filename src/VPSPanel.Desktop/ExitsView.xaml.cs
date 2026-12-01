@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using VPSPanel.Core;
 
 namespace VPSPanel.Desktop;
@@ -9,13 +10,19 @@ public partial class ExitsView : UserControl
     private PanelSession session = null!;
     private CancellationToken lifetime;
     private ExitProfile model = new();
+    private readonly TransportEditor transport = new();
     private bool creating, loading, dirty;
     private PanelSession.CheckedExit? checkedExit;
 
     public ExitsView()
     {
         InitializeComponent();
+        Protocol.ItemsSource = TransportEditor.Protocols;
+        TransportPanel.DataContext = transport;
+        transport.PropertyChanged += (_,_) => { if (!loading) { dirty=true; InvalidateCheck(); } };
+
         Editor.AddHandler(TextBox.TextChangedEvent, new TextChangedEventHandler(Edited));
+        MaskSecret.PasswordChanged += (_,_) => { if(!loading){dirty=true;InvalidateCheck();} };
         Auth.PasswordChanged += (_, _) => { if(!loading)dirty=true; InvalidateCheck(); };
         EnabledBox.Click+=(_,_)=>dirty=true;
         Limit.Click+=(_,_)=>dirty=true;
@@ -40,7 +47,7 @@ public partial class ExitsView : UserControl
         var selected = items.FirstOrDefault(x => x.Id == StableId.Text) ?? items.FirstOrDefault();
         List.SelectedItem = selected;
         loading = false;
-        Editor.IsEnabled = AddButton.IsEnabled = host != null;
+        Editor.IsEnabled = AddButton.IsEnabled = BatchButton.IsEnabled = host != null;
         ContextText.Text = host == null ? "请先在首页只读读取中转 VPS。" :
             $"{host.Target.Host} · {items.Length} 个上游。启停、地址和限速修改保存到本机草稿。";
         Fill(selected ?? NewExit(), selected == null);
@@ -57,8 +64,10 @@ public partial class ExitsView : UserControl
         ExitName.Text = item.Name;
         StableId.Text = item.Id;
         StableId.IsReadOnly = !isNew;
-        Protocol.SelectedIndex = item.Protocol == "HY2" ? 0 : 1;
-        Protocol.IsEnabled = isNew;
+        Protocol.SelectedItem = item.Protocol;
+        transport.Load(item);
+        MaskSecret.Password=transport.MaskSecret;
+        Protocol.IsEnabled = true;
         Host.Text = item.Host;
         Sni.Text = item.Sni;
         Port.Text = item.Port.ToString();
@@ -92,6 +101,25 @@ public partial class ExitsView : UserControl
         if (!loading && List.SelectedItem is ExitProfile selected) Fill(selected, false);
     }
     private void Add(object sender, RoutedEventArgs e) { List.SelectedIndex = -1; Fill(NewExit(), true); }
+    internal void HandlePaste(KeyEventArgs e)
+    {
+        if(e.Key!=Key.V || Keyboard.Modifiers!=ModifierKeys.Control || !BatchButton.IsEnabled)return;
+        if(Keyboard.FocusedElement is TextBox or PasswordBox) {
+            try {
+                string clip=Clipboard.GetText();
+                if(!clip.Contains(Uri.SchemeDelimiter) && !ShareLink.Preview(clip).Any(r=>r.Selectable))return;
+            } catch(Exception ex) when(ex is PanelException or System.Runtime.InteropServices.COMException){return;}
+        }
+        e.Handled=true; Batch(true);
+    }
+    private void OpenBatch(object sender, RoutedEventArgs e) => Batch(false);
+    private void Batch(bool paste)
+    {
+        var dialog=new BatchImportDialog(paste){Owner=Window.GetWindow(this)};
+        if(dialog.ShowDialog()!=true)return;
+        try {session.ImportExits(dialog.Selected);ProbeText.Text=$"已保存 {dialog.Selected.Length} 个本地草稿，发布时将逐个验证启用的出口。";}
+        catch(Exception ex){ProbeText.Text=MainWindow.Message(ex);}
+    }
     private void Import(object sender, RoutedEventArgs e)
     {
         try
@@ -118,13 +146,13 @@ public partial class ExitsView : UserControl
     }
     private void ShowProtocol()
     {
-        bool reality = Protocol.SelectedIndex == 1;
-        Advanced.Visibility = reality ? Visibility.Visible : Visibility.Collapsed;
-        AuthLabel.Text = reality ? "VLESS 用户 ID" : "认证口令";
+        AuthLabel.Text = transport.Protocol.StartsWith("VLESS") || transport.Protocol=="VMess" ? "用户 UUID" : "认证口令";
     }
     private void ProtocolChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (loading || Advanced == null) return;
+        if (loading || Advanced == null || Protocol.SelectedItem is not string selected) return;
+        transport.Load(new ExitProfile{Protocol=selected});
+        MaskSecret.Clear(); Auth.Clear(); Public.Clear(); Short.Clear(); Flow.Clear();
         dirty=true;
         ShowProtocol();
         InvalidateCheck();
@@ -163,12 +191,15 @@ public partial class ExitsView : UserControl
         bool validUp = decimal.TryParse(Upload.Text, out var up);
         bool validDown = decimal.TryParse(Download.Text, out var down);
         if (limited && (!validUp || !validDown)) throw new PanelException("请填写有效的上传及下载 Mbps。");
-        string protocol = Protocol.SelectedIndex == 1 ? "VLESS REALITY" : "HY2";
+        string protocol = (string)Protocol.SelectedItem;
+        transport.MaskSecret=MaskSecret.Password;
         var item = model with
         {
             Id = StableId.Text.Trim(),
             Name = ExitName.Text.Trim(),
             Protocol = protocol,
+            Transport=transport.Network, Security=transport.Security, Username=transport.Username, Cipher=transport.Cipher,
+            TransportHost=transport.HostHeader, Path=transport.Path, ServiceName=transport.ServiceName, Mode=transport.Mode,
             Host = Host.Text.Trim(),
             Sni = Sni.Text.Trim(),
             Port = port,
@@ -182,7 +213,7 @@ public partial class ExitsView : UserControl
             Limited = limited,
             Up = up,
             Down = down,
-            Original = protocol == model.Protocol ? model.Original : new()
+            Original = transport.ApplyOptions(protocol == model.Protocol ? model.Original : new())
         };
         item.Validate();
         return item;

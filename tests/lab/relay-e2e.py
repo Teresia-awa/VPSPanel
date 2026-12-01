@@ -467,6 +467,49 @@ Path("watchdog.json").write_text(json.dumps(sys.argv[-4:]))
             stop(relay);stop(xr);xr,relay=servers()
             wait(lambda:status()["A"]["Healthy"] and status()["B"]["Healthy"] and route("fixed.invalid")=="B",25)
             print("static & probe rejection, disk failure rollback, add/remove and restart: passed",flush=True)
+            # Exercise actual proxy handshakes through the deployed Relay, including plaintext transports.
+            import base64, uuid
+            identity=str(uuid.uuid4())
+            shared=base64.b64encode(os.urandom(16)).decode()
+            for i,proto in enumerate(("socks","http","shadowsocks","vmess","vless","trojan")):
+                peer_port=23650+i
+                server=dict(address=address,port=peer_port)
+                peer_stream=dict(network="raw",security="none")
+                client_stream=copy.deepcopy(peer_stream)
+                if proto in ("socks","http"):
+                    account=dict(user="fixture", **{"pass":auth})
+                    peer_opts=dict(accounts=[account])
+                    if proto=="socks":peer_opts.update(auth="password",udp=True)
+                    server["users"]=[account]
+                elif proto=="shadowsocks":
+                    peer_opts=dict(method="2022-blake3-aes-128-gcm",network="tcp,udp")
+                    peer_opts["password"]=shared
+                    server.update(method=peer_opts["method"]);server["password"]=shared
+                elif proto in ("vmess","vless"):
+                    peer_opts=dict(clients=[dict(id=identity)])
+                    account=dict(id=identity)
+                    if proto=="vless":peer_opts["decryption"]="none";account["encryption"]="none"
+                    else:account["security"]="auto"
+                    server["users"]=[account]
+                else:
+                    account={};account["password"]=auth
+                    peer_opts=dict(clients=[account]);server.update(account)
+                    peer_stream.update(security="tls",tlsSettings=dict(certificates=[dict(certificateFile=cert,keyFile=str(work/"tls.key"))]))
+                    client_stream.update(security="tls",tlsSettings=dict(serverName="lab.invalid",certificates=[dict(usage="verify",certificateFile=cert)]))
+                peer=dict(listen=address,port=peer_port,protocol=proto,settings=peer_opts,streamSettings=peer_stream)
+                peer_file="peer-"+proto+".json"
+                dump(peer_file,dict(inbounds=[peer],outbounds=[freedom("backend",BACKENDS["A"])]))
+                proc=start_xray(peer_file)
+                try:
+                    wait(lambda:listening(peer_port))
+                    trial=copy.deepcopy(plan)
+                    trial["Exits"][0]["Outbound"]=dict(protocol=proto,settings={("vnext" if proto in ("vmess","vless") else "servers"):[server]},streamSettings=client_stream)
+                    submit(trial)
+                    assert route("fixed.invalid")=="A",proto
+                    wait(lambda:status()["A"]["Healthy"] and status()["A"]["Assigned"]>0 and status()["A"]["BytesPerSecond"]>0)
+                    print("real Relay handshake, traffic and healthy sample: "+proto+" passed",flush=True)
+                    submit(plan)
+                finally:stop(proc)
             size=160000
             def timed_pair(sockets,op):
                 def transfer(s):
@@ -537,6 +580,15 @@ Path("watchdog.json").write_text(json.dumps(sys.argv[-4:]))
             prepared=subprocess.run([binary,"prepare-probe",tmp],input=json.dumps(spare),text=True,
                                     env=env,capture_output=True,check=True)
             assert json.loads(prepared.stdout)["settings"]["address"]=="127.0.0.3"
+            for proto in ("vless","vmess","trojan","shadowsocks","socks","http"):
+                field="vnext" if proto in ("vless","vmess") else "servers"
+                plain_candidate=dict(protocol=proto,settings={field:[dict(address="spare.lab.invalid",port=443)]})
+                if proto in ("vmess","trojan"):plain_candidate["streamSettings"]=dict(network="ws",security="tls")
+                result=subprocess.run([binary,"prepare-probe",tmp],input=json.dumps(plain_candidate),text=True,env=env,capture_output=True,check=True)
+                verified=json.loads(result.stdout)
+                assert verified["settings"][field][0]["address"]=="127.0.0.3"
+                if proto in ("vmess","trojan"):assert verified["streamSettings"]["tlsSettings"]["serverName"]=="spare.lab.invalid" and verified["streamSettings"]["wsSettings"]["host"]=="spare.lab.invalid"
+            print("all outbound endpoint types: isolated bootstrap DoH preflight passed",flush=True)
             before_pid=Path("core.pid").read_text()
             swapped=copy.deepcopy(managed)
             old_node=swapped["Exits"][0]["Outbound"]["settings"]["address"]

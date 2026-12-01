@@ -49,6 +49,7 @@ public sealed class ReleaseTests
                     byte[] bytes=new byte[64];
                     if(n.EndsWith(".dat"))bytes=[10,5,10,3,85,83,65];else{new byte[]{127,69,76,70,2,1}.CopyTo(bytes,0);bytes[18]=62;}
                     sums[n]=Convert.ToHexString(SHA256.HashData(bytes));if(corrupt && n=="relay")bytes[^1]=1;
+                    if(n=="relay"){sums["relay-multi-outbound"]=sums[n];sums["relay-sticky-routing"]=sums[n];}
                     Entry("recovery-assets/"+n,bytes);
                 }
                 Entry("recovery-assets/assets.json",JsonSerializer.SerializeToUtf8Bytes(sums));

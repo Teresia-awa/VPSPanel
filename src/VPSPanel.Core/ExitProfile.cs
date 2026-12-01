@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 
 namespace VPSPanel.Core;
 
-public sealed record ExitProfile
+public sealed partial record ExitProfile
 {
     public string Id { get; init; } = "";
     public string Name { get; init; } = "";
@@ -41,44 +41,11 @@ public sealed record ExitProfile
         if (Aliases.Any(h => !ValidHost(h)) || Aliases.Append(Host).Distinct(StringComparer.OrdinalIgnoreCase).Count() != Aliases.Length + 1)
             throw new PanelException("备用域名须有效、互不重复，并与当前地址不同。");
         if (Limited && (Up <= 0 || Down <= 0)) throw new PanelException("开启限速时，上下行 Mbps 均须大于零。");
-        if (Protocol is not ("HY2" or "VLESS REALITY") || string.IsNullOrWhiteSpace(Secret))
-            throw new PanelException("请填写支持的协议及认证信息。");
-        if (Protocol == "VLESS REALITY" && (!Guid.TryParse(Secret, out _) || string.IsNullOrWhiteSpace(PublicKey)
-            || ShortId.Length > 16 || ShortId.Length % 2 != 0 || !ShortId.All(Uri.IsHexDigit)))
-            throw new PanelException("请检查 VLESS 用户 ID、REALITY 公钥与 Short ID。");
+        ValidateProtocol();
     }
 
-    public JsonObject ToOutbound()
-    {
-        var result = Original.DeepClone().AsObject();
-        result["tag"] = Id;
-        var settings = Child(result, "settings");
-        var stream = Child(result, "streamSettings");
-        if (Protocol == "HY2")
-        {
-            result["protocol"] = "hysteria";
-            settings["version"] = 2; settings["address"] = Host; settings["port"] = Port;
-            stream["network"] = "hysteria"; stream["security"] = "tls";
-            Child(stream, "tlsSettings")["serverName"] = Sni;
-            var transport = Child(stream, "hysteriaSettings");
-            transport["version"] = 2; transport["auth"] = Secret;
-        }
-        else
-        {
-            result["protocol"] = "vless";
-            var server = settings["vnext"] is JsonArray entries ? entries[0]!.AsObject() : settings;
-            server["address"] = Host; server["port"] = Port;
-            var user = server["users"] is JsonArray users ? users[0]!.AsObject() : server;
-            user["id"] = Secret; user["flow"] = Flow;
-            if (user["encryption"] is null) user["encryption"] = "none";
-            stream["security"] = "reality";
-            if (stream["network"] is null && stream["method"] is null) stream["network"] = "raw";
-            var tls = Child(stream, "realitySettings");
-            tls["serverName"] = Sni; tls["shortId"] = ShortId; tls["fingerprint"] = Fingerprint;
-            tls.Remove("publicKey"); tls["password"] = PublicKey;
-        }
-        return result;
-    }
+    public JsonObject ToOutbound() => BuildOutbound();
+
     internal static JsonObject Child(JsonObject o, string key)
     {
         if (o[key] is JsonObject child) return child;

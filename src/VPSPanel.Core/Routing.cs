@@ -161,9 +161,7 @@ public sealed record RelayPlan(RoutingPolicy Policy, RelayExit[] Exits, Bandwidt
         var domains = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var exit in Exits.Where(e => !e.Direct))
         {
-            var settings = exit.Outbound["settings"];
-            var servers = settings?["vnext"] as JsonArray;
-            var hosts = servers?.Select(node => node?["address"]?.ToString()) ?? [settings?["address"]?.ToString()];
+            var hosts = ExitProfile.Endpoints(exit.Outbound).Select(endpoint => endpoint["address"]?.ToString());
             foreach (var host in hosts.Concat(exit.Aliases ?? []))
                 if (!string.IsNullOrEmpty(host) && !IPAddress.TryParse(host, out _))
                     domains.Add("full:" + RuleEngine.Domain(host));
@@ -199,6 +197,7 @@ public sealed record LinkSample(string Id, bool Direct, bool Healthy, double Bas
 {
     public SchedulingMode Scheduling { get; init; }
     public string? BetterExit { get; init; }
+    public bool SupportsUdp { get; init; } = true;
     public double HealthScore => Healthy ? 100 * Math.Clamp(Recovery, .01, 1) /
         (1 + 4 * Math.Max(0, LatencyMs / Math.Max(1, BaselineMs) - 1) + 8 * FailureRate) : 0;
     public double Weight => EffectiveWeight(Scheduling);
@@ -289,7 +288,7 @@ public sealed class RuleEngine
         }
     }
 
-    public Decision Select(string target, RelaySnapshot snapshot, bool healthyDns = false, Func<string,string?>? lookup = null)
+    public Decision Select(string target, RelaySnapshot snapshot, bool healthyDns = false, Func<string,string?>? lookup = null, bool udp = false)
     {
         target = target.Trim();
         if (!IPAddress.TryParse(target, out var ip)) target = Domain(target);
@@ -301,7 +300,7 @@ public sealed class RuleEngine
         Decision Resolve(RouteAction via, string? exit)
         {
             if (via==RouteAction.Auto) {
-                var candidates=snapshot.Links.Where(l=>l.Healthy && !l.Direct).ToArray();
+                var candidates=snapshot.Links.Where(l=>l.Healthy && !l.Direct && (!udp || l.SupportsUdp)).ToArray();
                 string key = StickyTargets.Key(target);
                 string? boundId = lookup != null ? lookup(key) : snapshot.Affinity?.GetValueOrDefault(key);
                 var current = candidates.FirstOrDefault(l => l.Id == boundId);
@@ -310,7 +309,9 @@ public sealed class RuleEngine
                 return new Decision(name,group,via,next?.Id,candidates.Select(l=>l.Id).ToArray(),next==null?"自动分摊没有健康上游。":null) { AffinityKey=key };
             }
             var bound=via==RouteAction.Direct ? snapshot.Links.FirstOrDefault(l=>l.Direct)?.Id : exit;
-            return new(name,group,via,bound,[],snapshot.Links.Any(l=>l.Id==bound && l.Healthy)?null:"绑定出口不可用或尚无健康记录。");
+            var link = snapshot.Links.FirstOrDefault(l => l.Id == bound);
+            string? error = link?.Healthy != true ? "绑定出口不可用或尚无健康记录。" : udp && !link.SupportsUdp ? "绑定出口仅支持 TCP。" : null;
+            return new(name,group,via,bound,[],error);
         }
         var primary=Resolve(action,rule?.Exit);
         if (primary.Error==null || action==RouteAction.Auto || onUnavailable.Action==FailureAction.Reject || snapshot.Time==default)

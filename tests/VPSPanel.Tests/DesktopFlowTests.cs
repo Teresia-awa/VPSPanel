@@ -275,6 +275,22 @@ public sealed class DesktopFlowTests
                         migration.RestorePassword.Password=pass;Click(migration.VerifyButton);await WaitForCompletion();
                         Assert.Contains("SHA-256 通过",migration.Notice.Text);Assert.NotEmpty(migration.Events.Items);
                     }
+                    demo.Nav.SelectedIndex=1;
+                    var importAction=dispatcher.InvokeAsync(()=>{
+                        var dialog=demo.OwnedWindows.OfType<BatchImportDialog>().Single();
+                        try {
+                        var model=(BatchImportViewModel)dialog.DataContext;
+                        model.Input="trojan"+Uri.SchemeDelimiter+"example@one.invalid#batch-one\n"+"tuic"+Uri.SchemeDelimiter+"skip.invalid";
+                        Assert.Equal(2,model.Rows.Count);Assert.Single(model.Selected());
+                        Click(dialog.ConfirmImport);
+                        } finally { if(dialog.IsVisible) dialog.Close(); }
+                    },DispatcherPriority.ApplicationIdle);
+                    Click(demo.ExitsPage.BatchButton);await importAction;
+                    var imported=demoSession.Current!.Workspace.Items.Single(p=>p.Name=="batch-one");
+                    demo.ExitsPage.List.SelectedItem=imported;
+                    Assert.Equal("Trojan",demo.ExitsPage.Protocol.SelectedItem);
+                    Assert.Equal(Visibility.Collapsed,demo.ExitsPage.Advanced.Visibility);
+                    Assert.Contains(PanelSession.Demo(Path.Combine(directory.FullName,"demo")).Current!.Workspace.Items,p=>p.Id==imported.Id);
                     demo.Close();
                     finished.SetResult();
                 }

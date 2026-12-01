@@ -9,7 +9,8 @@ namespace VPSPanel.Core;
 
 public sealed record LinuxMaterials(string Directory,string XrayVersion,string RelayVersion,IReadOnlyDictionary<string,string> Hashes)
 {
-    public bool Current => XrayVersion==RecoveryPackage.KernelVersion && RelayVersion==RecoveryPackage.RelayVersion;
+    public bool Current => XrayVersion==RecoveryPackage.KernelVersion && RelayVersion==RecoveryPackage.RelayVersion && Hashes.TryGetValue("relay",out var binary) &&
+        new[]{"relay-multi-outbound","relay-sticky-routing"}.All(cap=>Hashes.TryGetValue(cap,out var digest) && binary.Equals(digest,StringComparison.OrdinalIgnoreCase));
 }
 public static class ReleasePackages
 {

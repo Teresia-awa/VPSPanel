@@ -56,6 +56,7 @@ public partial class MainWindow : Window
             }
         };
         ExitsPage.Attach(session, lifetime.Token);
+        PreviewKeyDown += (_,e) => { if(Nav.SelectedIndex==1) ExitsPage.HandlePaste(e); };
         RulesPage.Attach(session,lifetime.Token);
         MigrationPage.Attach(session,lifetime.Token);
         FailurePublisher.Attach(session,lifetime.Token);

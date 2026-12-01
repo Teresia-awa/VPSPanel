@@ -18,6 +18,7 @@ $v=& wsl -d $Distribution -- (LinuxPath $relay) version
 if($LASTEXITCODE -or $v -ne 'VPSPanel.Relay 1.6.0'){throw 'Relay version mismatch.'}
 $features=& wsl -d $Distribution -- (LinuxPath $relay) capabilities
 if($LASTEXITCODE -or $features -notcontains 'configurable-default'){throw 'Relay lacks configurable default routing.'}
+if($features -notcontains 'sticky-routing' -or $features -notcontains 'multi-outbound'){throw 'Relay lacks current scheduling and outbound support.'}
 if($features -notcontains 'exit-failover'){throw 'Relay lacks exit failover support.'}
 if($features -notcontains 'split-doh'){throw 'Relay lacks managed DoH configuration.'}
 if($features -notcontains 'managed-layout'){throw 'Relay lacks managed layout restore support.'}
@@ -31,6 +32,8 @@ foreach($name in $items.Keys){
     }
     $hashes[$name]=(Get-FileHash -Algorithm SHA256 -LiteralPath $p).Hash
 }
+$hashes['relay-multi-outbound']=$hashes['relay']
+$hashes['relay-sticky-routing']=$hashes['relay']
 $hashes['relay-configurable-default']=$hashes['relay']
 $hashes['relay-exit-failover']=$hashes['relay']
 $hashes['relay-managed-doh']=$hashes['relay']

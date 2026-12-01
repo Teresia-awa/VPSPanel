@@ -176,7 +176,7 @@ public partial class ConnectionView : UserControl
     private void ShowOperations(RemoteInstallation m,DirectLogin? login)
     {
         installation=m;operationLogin=login;OpsPanel.Visibility=Visibility.Visible;
-        OpsState.Text=m.State switch{RemoteState.RelayOutdated=>$"远端 Relay {m.Version}，目标 {RecoveryPackage.RelayVersion}",RemoteState.RelayUpToDate=>$"Relay {m.Version} 已是目标版本",RemoteState.NoXrayDetected=>"当前主机未安装 Xray 和 Relay",_=>"检测到运行中的 Xray，尚未接管"};
+        OpsState.Text=m.State switch{RemoteState.RelayOutdated when m.Version==RecoveryPackage.RelayVersion=>"远端为同版本早期构建，可升级至新版调度与多协议构建",RemoteState.RelayOutdated=>$"远端 Relay {m.Version}，目标 {RecoveryPackage.RelayVersion}",RemoteState.RelayUpToDate=>$"Relay {m.Version} 已是目标版本",RemoteState.NoXrayDetected=>"当前主机未安装 Xray 和 Relay",_=>"检测到运行中的 Xray，尚未接管"};
         OpsAction.Content=OperationsDialog.ActionName(m.State);OpsAction.Visibility=m.State==RemoteState.RelayUpToDate?Visibility.Collapsed:Visibility.Visible;
         RestoreAction.Visibility=m.State==RemoteState.NoXrayDetected?Visibility.Visible:Visibility.Collapsed;
     }

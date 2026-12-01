@@ -96,27 +96,30 @@ public sealed record XraySnapshot(string Digest, PortSummary[] Inbounds, ExitSum
 
     internal static ExitProfile? ReadExit(JsonObject o, string id)
     {
-        var stream = o["streamSettings"]; var settings = o["settings"];
-        var p = new ExitProfile { Id = id, Name = id, Original = o };
-        if (S(o, "protocol") == "hysteria" && S(settings, "version") == "2")
-            return p with { Host = S(settings, "address"), Port = int.Parse(S(settings, "port", "443")), Sni = S(stream?["tlsSettings"], "serverName"), Secret = S(stream?["hysteriaSettings"], "auth") };
-        if (S(o, "protocol") != "vless" || S(stream, "security") != "reality") return null;
-        if (settings?["vnext"] is JsonArray { Count: not 1 }) return null;
-        var server = settings?["vnext"] is JsonArray v ? v[0] : settings;
-        if (server?["users"] is JsonArray { Count: not 1 }) return null;
-        var user = server?["users"] is JsonArray u ? u[0] : server;
-        var tls = stream?["realitySettings"];
-        return p with
-        {
-            Protocol = "VLESS REALITY",
-            Host = S(server, "address"),
-            Port = int.Parse(S(server, "port", "443")),
-            Secret = S(user, "id"),
-            Sni = S(tls, "serverName"),
-            PublicKey = S(tls, "password", S(tls, "publicKey")),
-            ShortId = S(tls, "shortId"),
-            Flow = S(user, "flow"),
-            Fingerprint = S(tls, "fingerprint", "chrome")
+        string wire=S(o,"protocol");
+        if(!ExitProfile.SupportedOutbound(wire) || id is RecoveryLayout.ProxyTag or RecoveryLayout.EncryptedDnsTag) return null;
+        var settings=o["settings"];
+        if(settings==null || wire=="hysteria" && S(settings,"version")!="2")return null;
+        var endpoints=ExitProfile.Endpoints(o).ToArray();
+        if(endpoints.Length!=1)return null;
+        var server=endpoints[0];
+        if(server["users"] is JsonArray {Count:>1})return null;
+        var user=server["users"] is JsonArray {Count:1} users?users[0]:server;
+        var stream=o["streamSettings"];
+        string protection=S(stream,"security","none");
+        string protocol=wire switch {"vless"=>protection=="reality"?"VLESS REALITY":"VLESS","vmess"=>"VMess","trojan"=>"Trojan","shadowsocks"=>"Shadowsocks","socks"=>"SOCKS5","http"=>"HTTP",_=>"HY2"};
+        string network=ExitProfile.NormalizeNetwork(S(stream,"network",S(stream,"method",wire=="hysteria"?"hysteria":"raw")));
+        var transport=stream?[network+"Settings"] ?? (network=="xhttp"?stream?["splithttpSettings"]:null);
+        var tls=stream?[protection=="reality"?"realitySettings":"tlsSettings"];
+        if(!int.TryParse(S(server,"port","443"),out int port))return null;
+        return new ExitProfile{
+            Id=id,Name=id,Original=o,Protocol=protocol,Host=S(server,"address"),Port=port,
+            Transport=network,Security=protection, Sni=S(tls,"serverName"),
+            Secret=wire switch {"socks" or "http"=>S(user,"pass"),"shadowsocks" or "trojan"=>S(server,"password"),"hysteria"=>S(stream?["hysteriaSettings"],"auth"),_=>S(user,"id")},
+            Username=user?["user"]?.ToString(),Cipher=wire=="vmess"?user?["security"]?.ToString():server["method"]?.ToString(),
+            PublicKey=S(tls,"password",S(tls,"publicKey")),ShortId=S(tls,"shortId"),Fingerprint=S(tls,"fingerprint","chrome"),Flow=S(user,"flow"),
+            ServiceName=transport?["serviceName"]?.ToString(), Mode=network=="grpc" && transport?["multiMode"]!=null?(transport["multiMode"]!.GetValue<bool>()?"multi":"gun"):transport?["mode"]?.ToString(),
+            TransportHost=transport?[network=="grpc"?"authority":"host"]?.ToString() ?? transport?["headers"]?["Host"]?.ToString(),Path=transport?["path"]?.ToString()
         };
     }
 }
@@ -138,6 +141,25 @@ public sealed record ExitWorkspace(XraySnapshot? Snapshot, List<ExitProfile> Dra
             throw new PanelException("稳定 ID 已存在，请使用其他 ID。");
         if (!create && !Items.Any(x => x.Id == item.Id)) throw new PanelException("出口已不存在，请刷新。");
         return this with { Drafts = [.. Drafts.Where(x => x.Id != item.Id), item] };
+    }
+    public ExitWorkspace Import(IEnumerable<ExitProfile> selected)
+    {
+        var drafts = Drafts.ToList();
+        var names = Items.Select(p => p.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var ids = Items.Select(p => p.Id).Concat(Snapshot?.Outbounds.Select(o=>o.Tag) ?? []).Concat(Deleted).ToHashSet();
+        var suffixes = new Dictionary<string,int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var profile in selected)
+        {
+            profile.Validate();
+            if (!System.Text.RegularExpressions.Regex.IsMatch(profile.Id, @"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$") || !ids.Add(profile.Id))
+                throw new PanelException("导入项的稳定 ID 无效或已存在。");
+            string name=profile.Name;
+            int suffix=suffixes.GetValueOrDefault(name,2);
+            while (!names.Add(name)) name=$"{profile.Name} ({suffix++})";
+            suffixes[profile.Name]=suffix;
+            drafts.Add(profile with {Name=name,LastProbe=null});
+        }
+        return this with {Drafts=drafts};
     }
     public int[] References(string id) => Snapshot?.Rules.Where(r => r.Fixed && r.Target == id).Select(r => r.Order).ToArray() ?? [];
     public ExitWorkspace Delete(string id, bool managed = false)

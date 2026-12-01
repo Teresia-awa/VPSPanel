@@ -21,7 +21,7 @@ public sealed class PhaseTwoTests
     public void RealityImportAndSnapshotKeepIdentityAndAdvancedFields()
     {
         var id = Guid.NewGuid();
-        var p = ShareLink.Parse("vless" + "://" + id + "@alt.invalid?security=reality&pbk=public-fixture&sid=aa&fp=firefox&flow=xtls-rprx-vision&spx=%2Fdemo");
+        var p = ShareLink.Parse("vless" + "://" + id + "@alt.invalid?security=reality&pbk="+System.Buffers.Text.Base64Url.EncodeToString(new byte[32])+"&sid=aa&fp=firefox&flow=xtls-rprx-vision&spx=%2Fdemo");
         string json = """{"inbounds":[{"protocol":"vless","port":443,"streamSettings":{"security":"reality"}}],"outbounds":["""
             + p.ToOutbound().ToJsonString() + """,{"tag":"local","protocol":"freedom"}],"routing":{"rules":[{"outboundTag":"local","ip":["geoip:private"]},{"balancerTag":"pool","network":"udp"}]}}""";
         var snapshot = XraySnapshot.Parse(json);

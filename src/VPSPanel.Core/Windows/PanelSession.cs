@@ -181,6 +181,14 @@ public sealed partial class PanelSession(LocalPaths paths, Func<SshTarget, OpenS
         Changed?.Invoke();
     }
 
+    public void ImportExits(IEnumerable<ExitProfile> selected)
+    {
+        var host=Current ?? throw new PanelException("请先读取目标主机或进入离线演示。");
+        var workspace=host.Workspace.Import(selected);
+        Write(book.Selected!, host with { Workspace=workspace });
+        Changed?.Invoke();
+    }
+
     public void SaveRules(RoutingPolicy policy, Bandwidth total)
     {
         var host=Current ?? throw new PanelException("请先读取主机快照。");
