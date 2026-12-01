@@ -140,16 +140,18 @@ internal static class PlanChanges
             lines.Add($"出口不可用时　{old.Policy.OnUnavailable.Label} → {next.Policy.OnUnavailable.Label}");
         if(!oldRules.Select(r=>r.Id).SequenceEqual(newRules.Select(r=>r.Id)))
             lines.Add("匹配顺序　"+string.Join(" → ",newRules.Select(r=>r.Name).Append("默认："+fallback)));
-        if (old.Policy.Scheduling != next.Policy.Scheduling) lines.Add("自动分摊策略　" + (next.Policy.Scheduling == SchedulingMode.LatencyFirst ? "低延迟优先" : "均衡负载"));
+        static string Strategy(SchedulingMode value) => value == SchedulingMode.LatencyFirst ? "低延迟优先" : "均衡负载";
+        if (old.Policy.Scheduling != next.Policy.Scheduling) lines.Add($"自动分摊策略　{Strategy(old.Policy.Scheduling)} → {Strategy(next.Policy.Scheduling)}");
         if(old.Total!=next.Total)lines.Add($"整体限速　{Rate(old.Total)} → {Rate(next.Total)}");
+        static string Addresses(string[]? values)=>values==null?"服务器配置":string.Join("、",values);
         if(!Equal(old.ManagedDohResolvers,next.ManagedDohResolvers))
             lines.Add(next.ManagedDohResolvers is { } resolvers
-                ? $"Xray DNS 解析器　应用面板中的 {resolvers.Length} 个 DoH 地址"
+                ? $"Xray DNS 解析器　{Addresses(old.ManagedDohResolvers)} → {Addresses(resolvers)}"
                 : "Xray DNS 解析器　恢复服务器原有配置");
         if(old.FollowHealthyDns!=next.FollowHealthyDns)
             lines.Add(next.FollowHealthyDns?"加密 DNS　跟随健康上游":"加密 DNS　恢复服务器原有出站");
         if (!Equal(old.BootstrapDohResolvers, next.BootstrapDohResolvers))
-            lines.Add("更新直连与节点引导 DoH");
+            lines.Add($"更新直连与节点引导 DoH　{Addresses(old.BootstrapDohResolvers)} → {Addresses(next.BootstrapDohResolvers)}");
         if (next.ManagedDohResolvers != null && !old.BootstrapDomains().SequenceEqual(next.BootstrapDomains()))
             lines.Add("同步直连规则与节点域名绑定");
         return lines.ToArray();

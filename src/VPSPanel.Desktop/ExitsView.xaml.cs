@@ -12,6 +12,9 @@ public partial class ExitsView : UserControl
     private ExitProfile model = new();
     private readonly TransportEditor transport = new();
     private bool creating, loading, dirty;
+    private (SshTarget, bool)? editorHost;
+    private bool committing;
+    internal void ResetForm() { dirty=false; }
     private PanelSession.CheckedExit? checkedExit;
 
     public ExitsView()
@@ -42,15 +45,47 @@ public partial class ExitsView : UserControl
     {
         var host = session.Current;
         var items = host?.Workspace.Items.ToArray() ?? [];
+        (SshTarget,bool)? identity = host==null ? null : (host.Target,host.Direct!=null);
+        bool keep = !committing && dirty && identity==editorHost &&
+            (creating || items.Any(x=>ReferenceEquals(x,model)));
+        editorHost=identity;
         loading = true;
         List.ItemsSource = items;
+        FilterChanged(this,new RoutedEventArgs());
         var selected = items.FirstOrDefault(x => x.Id == StableId.Text) ?? items.FirstOrDefault();
         List.SelectedItem = selected;
         loading = false;
         Editor.IsEnabled = AddButton.IsEnabled = BatchButton.IsEnabled = host != null;
-        ContextText.Text = host == null ? "请先在首页只读读取中转 VPS。" :
-            $"{host.Target.Host} · {items.Length} 个上游。启停、地址和限速修改保存到本机草稿。";
-        Fill(selected ?? NewExit(), selected == null);
+        ContextText.Text = host == null ? "请通过 SSH 连接读取主机配置。" :
+            $"{host.Target.Host} · {items.Length} 个上游 · Ctrl 可多选";
+        if(!keep) Fill(selected ?? NewExit(), selected == null);
+    }
+
+    internal bool HasEdits => dirty;
+    private void FilterChanged(object s,RoutedEventArgs e)
+    {
+        if (List?.ItemsSource == null) return;
+        var query=Search.Text.Trim();
+        System.Windows.Data.CollectionViewSource.GetDefaultView(List.ItemsSource).Filter=item=>item is ExitProfile p &&
+            (Filter.SelectedIndex==0 || p.Enabled==(Filter.SelectedIndex==1)) &&
+            (p.Name+" "+p.Host+" "+p.Protocol).Contains(query,StringComparison.OrdinalIgnoreCase);
+    }
+    private void RightSelect(object s,MouseButtonEventArgs e)
+    {
+        if(e.OriginalSource is DependencyObject source && ItemsControl.ContainerFromElement(List,source) is ListBoxItem row)
+            List.SelectedItem=row.DataContext;
+    }
+    private void FocusEditor(object s,RoutedEventArgs e) { EditorTabs.SelectedIndex=0; ExitName.Focus(); }
+    private void CopyExit(object s,RoutedEventArgs e)
+    {
+        if(List.SelectedItem is not ExitProfile p)return;
+        try { session.ImportExits([p with { Id=NewExit().Id, Name=p.Name+" 副本" }]); } catch(Exception ex){ProbeText.Text=MainWindow.Message(ex);}
+    }
+    private void BatchToggle(object s,RoutedEventArgs e)
+    {
+        bool enabled=(s as FrameworkElement)?.Tag as string=="on";
+        try { session.SetExitsEnabled(List.SelectedItems.Cast<ExitProfile>().Select(p=>p.Id).ToArray(),enabled); }
+        catch(Exception ex){ProbeText.Text=MainWindow.Message(ex);}
     }
 
     private static ExitProfile NewExit() => new() { Id = "exit-" + Guid.NewGuid().ToString("N")[..8] };
@@ -60,7 +95,7 @@ public partial class ExitsView : UserControl
         model = item;
         creating = isNew;
         checkedExit = null;
-        EditTitle.Text = isNew ? "添加出口" : "编辑出口";
+        EditTitle.Text = isNew ? "添加出口" : item.Name;
         ExitName.Text = item.Name;
         StableId.Text = item.Id;
         StableId.IsReadOnly = !isNew;
@@ -104,12 +139,7 @@ public partial class ExitsView : UserControl
     internal void HandlePaste(KeyEventArgs e)
     {
         if(e.Key!=Key.V || Keyboard.Modifiers!=ModifierKeys.Control || !BatchButton.IsEnabled)return;
-        if(Keyboard.FocusedElement is TextBox or PasswordBox) {
-            try {
-                string clip=Clipboard.GetText();
-                if(!clip.Contains(Uri.SchemeDelimiter) && !ShareLink.Preview(clip).Any(r=>r.Selectable))return;
-            } catch(Exception ex) when(ex is PanelException or System.Runtime.InteropServices.COMException){return;}
-        }
+        if(Keyboard.FocusedElement is System.Windows.Controls.Primitives.TextBoxBase or PasswordBox)return;
         e.Handled=true; Batch(true);
     }
     private void OpenBatch(object sender, RoutedEventArgs e) => Batch(false);
@@ -245,10 +275,12 @@ public partial class ExitsView : UserControl
     {
         try
         {
+            committing=true;
             session.SaveExit(Candidate(), creating, checkedExit);
             ProbeText.Text = "本机草稿已加密保存。" + (model.LastProbe is null ? "" : "\n" + Feedback(model.LastProbe));
         }
         catch (Exception ex) { ProbeText.Text = MainWindow.Message(ex); }
+        finally { committing=false; }
     }
     private void Delete(object sender, RoutedEventArgs e)
     {

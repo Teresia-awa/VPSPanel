@@ -205,7 +205,7 @@ public sealed partial class PanelSession(LocalPaths paths, Func<SshTarget, OpenS
     public void SaveDohResolvers(string[]? resolvers, string[]? bootstrap)
     {
         var host = Current;
-        if (IsDemo || host?.ManagedRevision == null) throw new PanelException("请先读取已接管的主机。");
+        if (host?.ManagedRevision == null) throw new PanelException("请先读取已接管的主机。");
         if (resolvers != null)
         {
             resolvers = DohResolvers.Validate(resolvers);
@@ -247,9 +247,10 @@ public sealed partial class PanelSession(LocalPaths paths, Func<SshTarget, OpenS
         return JsonSerializer.Deserialize<RelaySnapshot>(json)??throw new PanelException("Relay 快照无效。");
     }
 
-    public RelayPlan BuildRelayPlan()
+    public RelayPlan BuildRelayPlan() => BuildRelayPlan(Current ?? throw new PanelException("先读取主机快照。"));
+
+    private static RelayPlan BuildRelayPlan(ManagedHost h)
     {
-        var h=Current??throw new PanelException("先读取主机快照。");
         var snapshot=h.Workspace.Snapshot??throw new PanelException("缺少入口快照。");
         var exits=h.Workspace.Items.Select(e=>new RelayExit(e.Id,e.Name,false,e.Enabled,
             new(e.Limited,(double)e.Up,(double)e.Down),e.ToOutbound()) { Aliases=e.Aliases.Length==0 && h.ManagedDohResolvers==null?null:e.Aliases }).ToList();

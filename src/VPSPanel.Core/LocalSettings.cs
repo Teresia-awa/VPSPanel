@@ -5,7 +5,7 @@ namespace VPSPanel.Core;
 
 public enum Appearance { System, Light, Dark }
 
-public sealed record LocalSettings(Appearance Theme = Appearance.System)
+public sealed record LocalSettings(Appearance Theme = Appearance.System, bool SidebarCollapsed = false)
 {
     private static readonly JsonSerializerOptions Options = new()
     {

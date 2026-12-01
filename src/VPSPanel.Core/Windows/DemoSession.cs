@@ -26,8 +26,9 @@ public sealed partial class PanelSession
             }
             }
         });
-        var workspace = ExitWorkspace.Empty.Refresh(XraySnapshot.Parse(json)) with { Drafts = exits.ToList() };
-        session.Write("demo", new(new("demo.invalid","demo",22), "26.10.31", "xray", "/demo/xray.json", DateTimeOffset.Now, true, workspace, "/demo",new DirectProfile()));
+        var workspace = ExitWorkspace.Empty.Refresh(XraySnapshot.Parse(json) with { Editable = exits });
+        session.Write("demo", new(new("demo.invalid","demo",22), "26.10.31", "xray", "/demo/xray.json", DateTimeOffset.Now, true, workspace, "/demo",new DirectProfile(), ManagedRevision: "demo", DeployedTotal: new(), DeployedFollowHealthyDns: true,
+            DeployedDohResolvers: ["https://1.1.1.1/dns-query"], DeployedBootstrap: DohResolvers.Domestic));
         return session;
     }
 

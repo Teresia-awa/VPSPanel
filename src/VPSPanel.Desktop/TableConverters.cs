@@ -5,6 +5,13 @@ using System.Windows.Media;
 
 namespace VPSPanel.Desktop;
 
+public sealed class NonEmptyVisibility : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture) =>
+        string.IsNullOrWhiteSpace(value?.ToString()) ? Visibility.Collapsed : Visibility.Visible;
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => Binding.DoNothing;
+}
+
 public sealed class EmptyField : IValueConverter
 {
     public object Convert(object value, Type targetType, object parameter, CultureInfo culture) =>
@@ -12,22 +19,14 @@ public sealed class EmptyField : IValueConverter
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => Binding.DoNothing;
 }
 
-// Windows permits custom accent colors. Choose between the current theme's two text brushes.
-public sealed class AccentText : IValueConverter
+public sealed class ExitHealth : IMultiValueConverter
 {
-    private static double Luminance(Color color)
+    public object Convert(object[] values,Type type,object parameter,CultureInfo culture)
     {
-        double Linear(byte channel) { double c = channel / 255d; return c <= .04045 ? c / 12.92 : Math.Pow((c + .055) / 1.055, 2.4); }
-        return .2126 * Linear(color.R) + .7152 * Linear(color.G) + .0722 * Linear(color.B);
+        if(values[0] is not VPSPanel.Core.ExitProfile exit || !exit.Enabled)return "—";
+        if(values[1] is VPSPanel.Core.RelaySnapshot sample && sample.Links.FirstOrDefault(x=>x.Id==exit.Id) is {} link)
+            return !link.Healthy ? "不可用" : link.LatencyMs>0 ? $"{link.LatencyMs:F0} ms" : "健康";
+        return exit.LastProbe is {} probe ? $"{probe.Milliseconds} ms · 上次预检" : "待采样";
     }
-
-    public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
-    {
-        if (value is not SolidColorBrush background) return DependencyProperty.UnsetValue;
-        var brushes = new[] { "TextFillColorPrimaryBrush", "TextOnAccentFillColorPrimaryBrush" }
-            .Select(key => Application.Current.TryFindResource(key)).OfType<SolidColorBrush>();
-        double surface = Luminance(background.Color);
-        return brushes.MaxBy(b => (Math.Max(surface, Luminance(b.Color)) + .05) / (Math.Min(surface, Luminance(b.Color)) + .05)) as object ?? DependencyProperty.UnsetValue;
-    }
-    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => Binding.DoNothing;
+    public object[] ConvertBack(object value,Type[] types,object parameter,CultureInfo culture)=>throw new NotSupportedException();
 }

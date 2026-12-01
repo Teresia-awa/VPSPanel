@@ -12,13 +12,47 @@ public partial class ConnectionView : UserControl
     private bool updating;
     public ConnectionView() => InitializeComponent();
     internal event Action? ConfigurationRead;
+    internal event Action<string>? ConnectionStateChanged;
+    internal event Action? SnapshotRequested;
+    private Window? dialog;
+    internal string? ObservedRelayVersion => installation?.Target == session.Current?.Target ? installation?.Version : null;
+
+    internal void ShowConnection()
+    {
+        if (dialog != null) { dialog.Activate(); return; }
+        var parent = (Panel)Form.Parent;
+        parent.Children.Remove(Form);
+        Form.Visibility = Visibility.Visible;
+        var owner = Window.GetWindow(this);
+        dialog = new Window { Title = "SSH 连接", Owner = owner, Width = 590, SizeToContent = SizeToContent.Height, ResizeMode=ResizeMode.NoResize,
+            MaxHeight = SystemParameters.WorkArea.Height - 40, WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Content = new ScrollViewer { Content = Form, VerticalScrollBarVisibility = ScrollBarVisibility.Auto } };
+        dialog.SetResourceReference(Window.BackgroundProperty,"Canvas");
+        dialog.SetResourceReference(Window.ForegroundProperty,"Text");
+        dialog.Closing += (_, args) => { if (operation != null) { operation.Cancel(); args.Cancel = true; } };
+        try { dialog.ShowDialog(); }
+        finally {
+            ((ScrollViewer)dialog.Content).Content = null;
+            Form.Visibility = Visibility.Collapsed;
+            parent.Children.Add(Form);
+            dialog = null;
+        }
+    }
+    private void OpenConnection(object s, RoutedEventArgs e) => ShowConnection();
+    private void CopyPath(object s, RoutedEventArgs e)
+    {
+        if(session.Current is not {} host)return;
+        try { Clipboard.SetText(host.ConfigPath); }
+        catch(System.Runtime.InteropServices.COMException){MessageBox.Show(Window.GetWindow(this),"剪贴板正被占用，请稍后重试。","复制配置路径");}
+    }
+
 
     internal void Attach(PanelSession model, CancellationToken token)
     {
         session = model;
         lifetime = token;
         session.ConfirmFingerprint ??= fingerprint => Dispatcher.Invoke(() =>
-            !lifetime.IsCancellationRequested && MessageBox.Show(Window.GetWindow(this),
+            !lifetime.IsCancellationRequested && MessageBox.Show(dialog ?? Window.GetWindow(this),
                 $"首次直连 {fingerprint.Host}（端口 {fingerprint.Port}）\n算法　{fingerprint.Algorithm}\n{fingerprint.Sha256}\n\n请与 VPS 控制台提供的 SSH 主机指纹核对。是否信任并继续登录？",
                 "确认 SSH 主机指纹", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes);
         ShowSnapshot();
@@ -55,7 +89,7 @@ public partial class ConnectionView : UserControl
         KeyFields.Visibility = key ? Visibility.Visible : Visibility.Collapsed;
         PasswordFields.Visibility = key ? Visibility.Collapsed : Visibility.Visible;
         Notice.Text = direct ? "首次直连时请核对 SSH 主机指纹。" : "使用本机 OpenSSH 与已信任的主机指纹。用户和端口可留空。";
-        AlignActions(direct && !key && operation==null);
+        AlignActions(false);
         RefreshCredentials();
     }
     private void IdentityChanged(object sender, TextChangedEventArgs e)
@@ -92,7 +126,7 @@ public partial class ConnectionView : UserControl
         var target=besidePassword?PasswordActions:DefaultActions;
         if(ReferenceEquals(target.Content,ActionButtons))return;
         if(ActionButtons.Parent is ContentControl previous)previous.Content=null;
-        ActionButtons.HorizontalAlignment=besidePassword?HorizontalAlignment.Stretch:HorizontalAlignment.Left;
+        ActionButtons.HorizontalAlignment=besidePassword?HorizontalAlignment.Stretch:HorizontalAlignment.Right;
         target.Content=ActionButtons;
     }
 
@@ -106,12 +140,13 @@ public partial class ConnectionView : UserControl
     {
         if (session.Current is not { Workspace.Snapshot: { } snapshot } host) return;
         Details.Visibility = Visibility.Visible;
+        EmptySnapshot.Visibility = Visibility.Collapsed;
         HostLabel.Text = host.Target.Host;
         VersionLabel.Text = "Xray " + host.Version;
         SftpLabel.Text = host.Sftp ? "✓ SFTP 可用" : "SFTP 不可用";
         SftpBadge.SetResourceReference(Border.BackgroundProperty, host.Sftp ? "SystemFillColorSuccessBackgroundBrush" : "SystemFillColorCautionBackgroundBrush");
-        ReadTime.Text = host.ReadAt.LocalDateTime.ToString("g");
-        Summary.Text = host.ConfigPath;
+        ReadTime.Text = (session.IsDemo ? "离线演示" : "SSH 只读快照") + " · " + host.ReadAt.LocalDateTime.ToString("g");
+        Summary.Text = host.Target.Service + "　·　" + host.ConfigPath;
         Ingress.ItemsSource = host.LastReadTopology?.Inbounds ?? snapshot.Inbounds;
         Outbounds.ItemsSource = host.LastReadTopology?.Outbounds ?? snapshot.Outbounds;
         Routes.ItemsSource = host.LastReadTopology?.Rules ?? snapshot.Rules;
@@ -119,6 +154,9 @@ public partial class ConnectionView : UserControl
 
     private async void Read(object sender, RoutedEventArgs e)
     {
+        if(operation != null) return;
+        bool completed = false;
+        ConnectionStateChanged?.Invoke("SSH 正在读取");
         using var source = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
         operation = source;
         AlignActions(false);
@@ -140,11 +178,11 @@ public partial class ConnectionView : UserControl
                 login = new(new(KeyPath.Text.Trim()), KeySecret.Password);
             }
             else if (direct) login = new(new(), LoginSecret.Password, Remember.IsChecked == true);
-            installation=null;operationLogin=null;OpsPanel.Visibility=Details.Visibility=Visibility.Collapsed;
+            if (session.IsDemo) throw new PanelException("离线演示模式，SSH 连接已禁用。");
             var state=await session.InspectOperations(target,login,source.Token);
-            ShowOperations(state,login);
-            if(state.State==RemoteState.NoXrayDetected){Notice.Text="请选择初始化或恢复已有备份。";return;}
+            if(state.State==RemoteState.NoXrayDetected){ShowOperations(state,login);Details.Visibility=Visibility.Collapsed;EmptySnapshot.Visibility=Visibility.Collapsed;Notice.Text="请选择初始化或恢复已有备份。"; completed=true; SnapshotRequested?.Invoke();return;}
             await session.ReadOnly(state.Target, source.Token, login);
+            ShowOperations(state,login);
             ShowSnapshot();
             if (direct && Remember.IsChecked == true && KeyMode.IsChecked != true)
             {
@@ -152,10 +190,11 @@ public partial class ConnectionView : UserControl
                 SavedHint.Visibility = Visibility.Visible;
             }
             Notice.Text = "读取完成，快照已在本机加密保存。可到「出口管理」编辑。";
+            completed = true;
             ConfigurationRead?.Invoke();
         }
-        catch (Exception ex) { Notice.Text = MainWindow.Message(ex); }
-        finally { operation = null; LoginFields.IsEnabled = ReadButton.IsEnabled = true; CancelButton.Visibility = Visibility.Collapsed; AlignActions(DirectMode.IsChecked==true && KeyMode.IsChecked!=true); }
+        catch (Exception ex) { Notice.Text = MainWindow.Message(ex); ConnectionStateChanged?.Invoke(session.IsDemo ? "SSH 离线演示" : "SSH 未完成 · 最近快照已保留"); }
+        finally { operation = null; LoginFields.IsEnabled = ReadButton.IsEnabled = true; CancelButton.Visibility = Visibility.Visible; if (completed) { ConnectionStateChanged?.Invoke("SSH 最近读取成功"); dialog?.Close(); } }
     }
     private RemoteInstallation? installation;
     private DirectLogin? operationLogin;
@@ -176,9 +215,9 @@ public partial class ConnectionView : UserControl
     private void ShowOperations(RemoteInstallation m,DirectLogin? login)
     {
         installation=m;operationLogin=login;OpsPanel.Visibility=Visibility.Visible;
-        OpsState.Text=m.State switch{RemoteState.RelayOutdated when m.Version==RecoveryPackage.RelayVersion=>"远端为同版本早期构建，可升级至新版调度与多协议构建",RemoteState.RelayOutdated=>$"远端 Relay {m.Version}，目标 {RecoveryPackage.RelayVersion}",RemoteState.RelayUpToDate=>$"Relay {m.Version} 已是目标版本",RemoteState.NoXrayDetected=>"当前主机未安装 Xray 和 Relay",_=>"检测到运行中的 Xray，尚未接管"};
+        OpsState.Text=m.Target.Host+"　·　"+(m.State switch{RemoteState.RelayOutdated when m.Version==RecoveryPackage.RelayVersion=>"远端为同版本早期构建，可升级至新版调度与多协议构建",RemoteState.RelayOutdated=>$"远端 Relay {m.Version}，目标 {RecoveryPackage.RelayVersion}",RemoteState.RelayUpToDate=>$"Relay {m.Version} 已是目标版本",RemoteState.NoXrayDetected=>"当前主机未安装 Xray 和 Relay",_=>"检测到运行中的 Xray，尚未接管"});
         OpsAction.Content=OperationsDialog.ActionName(m.State);OpsAction.Visibility=m.State==RemoteState.RelayUpToDate?Visibility.Collapsed:Visibility.Visible;
         RestoreAction.Visibility=m.State==RemoteState.NoXrayDetected?Visibility.Visible:Visibility.Collapsed;
     }
-    private void Cancel(object sender, RoutedEventArgs e) => operation?.Cancel();
+    private void Cancel(object sender, RoutedEventArgs e) { if(operation != null) operation.Cancel(); else dialog?.Close(); }
 }

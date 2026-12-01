@@ -3,23 +3,28 @@
  xmlns:local="clr-namespace:VPSPanel.Desktop"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <Application.Resources>
+    <ResourceDictionary>
+    <ResourceDictionary.MergedDictionaries><ResourceDictionary Source="Themes/OverviewLight.xaml"/><ResourceDictionary Source="Themes/Controls.xaml"/></ResourceDictionary.MergedDictionaries>
+    <BooleanToVisibilityConverter x:Key="BoolVisibility"/>
+    <local:NonEmptyVisibility x:Key="NonEmptyVisibility"/>
     <local:EmptyField x:Key="EmptyField"/>
-    <local:AccentText x:Key="AccentText"/>
-    <Style x:Key="PanelAccentButton" TargetType="Button" BasedOn="{StaticResource AccentButtonStyle}">
-      <Setter Property="Foreground" Value="{Binding Background,RelativeSource={RelativeSource Self},Converter={StaticResource AccentText}}"/>
+    <local:ExitHealth x:Key="ExitHealth"/>
+    <Style x:Key="PanelAccentButton" TargetType="Button" BasedOn="{StaticResource BrandButton}">
+      <Setter Property="Background" Value="{DynamicResource Brand}"/><Setter Property="Foreground" Value="{DynamicResource OnBrand}"/>
     </Style>
     <Style x:Key="GridHeader" TargetType="DataGridColumnHeader">
       <Setter Property="Padding" Value="9,7"/><Setter Property="FontWeight" Value="SemiBold"/>
-      <Setter Property="Background" Value="{DynamicResource SolidBackgroundFillColorBaseBrush}"/>
+      <Setter Property="Background" Value="{DynamicResource Hover}"/>
       <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
       <Setter Property="BorderBrush" Value="{DynamicResource DividerStrokeColorDefaultBrush}"/>
-      <Setter Property="BorderThickness" Value="0,0,1,1"/>
+      <Setter Property="BorderThickness" Value="0,0,0,1"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="DataGridColumnHeader"><Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}"><ContentPresenter/></Border></ControlTemplate></Setter.Value></Setter>
     </Style>
     <Style x:Key="GridText" TargetType="TextBlock">
       <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/><Setter Property="Margin" Value="8,5"/><Setter Property="TextWrapping" Value="Wrap"/>
       <Setter Property="ToolTip" Value="{Binding Text, RelativeSource={RelativeSource Self}}"/>
     </Style>
+    <Style x:Key="GridNumber" TargetType="TextBlock" BasedOn="{StaticResource GridText}"><Setter Property="FontFamily" Value="{DynamicResource MetricFont}"/></Style>
     <Style x:Key="GridRow" TargetType="DataGridRow">
       <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
       <Style.Triggers>
@@ -43,7 +48,7 @@
       <Setter Property="ColumnHeaderStyle" Value="{StaticResource GridHeader}"/><Setter Property="RowStyle" Value="{StaticResource GridRow}"/><Setter Property="CellStyle" Value="{StaticResource GridCell}"/>
       <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}"/><Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
       <Setter Property="RowBackground" Value="{DynamicResource ControlFillColorInputActiveBrush}"/>
-      <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}"/><Setter Property="GridLinesVisibility" Value="All"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}"/><Setter Property="GridLinesVisibility" Value="Horizontal"/>
       <Setter Property="HorizontalGridLinesBrush" Value="{DynamicResource DividerStrokeColorDefaultBrush}"/><Setter Property="VerticalGridLinesBrush" Value="{DynamicResource DividerStrokeColorDefaultBrush}"/>
     </Style>
     <Style x:Key="SnapshotTab" TargetType="TabItem">
@@ -65,7 +70,8 @@
       <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="CornerRadius" Value="8" />
-      <Setter Property="Padding" Value="20,16" />
+      <Setter Property="Padding" Value="16,14" />
     </Style>
+    </ResourceDictionary>
   </Application.Resources>
 </Application>

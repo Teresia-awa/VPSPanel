@@ -10,11 +10,54 @@ public partial class MigrationView : UserControl
 {
     private PanelSession session=null!;
     private CancellationToken lifetime;
-    public MigrationView()=>InitializeComponent();
+    private int step;
+    private bool verified;
+    private string manifestSummary="";
+    private static readonly string[] Steps=["选择恢复包","校验口令","目标 VPS","核对内容","执行恢复"];
+    public MigrationView()
+    {
+        InitializeComponent();
+        OpenPath.TextChanged+=(_,_)=>verified=false;
+        RestorePassword.PasswordChanged+=(_,_)=>verified=false;
+        Assets.TextChanged+=(_,_)=>AssetStatus.Text=File.Exists(Path.Combine(Assets.Text,"assets.json"))?"离线材料 · 已找到清单，导出时校验文件":"离线材料 · 请选择材料目录或在设置中准备";
+        ShowStep(0);
+    }
+    private void ShowStep(int next)
+    {
+        step=next;
+        FrameworkElement[] pages=[Step1,Step2,Step3,Step4,Step5];
+        StepLabels.Items.Clear();
+        for(int i=0;i<Steps.Length;i++){
+            pages[i].Visibility=i==step?Visibility.Visible:Visibility.Collapsed;
+            var caption=new TextBlock{Text=$"{i+1}  {Steps[i]}",FontWeight=i==step?FontWeights.SemiBold:FontWeights.Normal};
+            caption.SetResourceReference(TextBlock.ForegroundProperty,i==step?"Brand":"Muted");
+            StepLabels.Items.Add(caption);
+        }
+        StepTitle.Text=Steps[step];
+        PreviousStep.IsEnabled=step>0;
+        NextStep.Visibility=step==4?Visibility.Collapsed:Visibility.Visible;
+        Notice.Text="";
+    }
+    private void BackStep(object s,RoutedEventArgs e)=>ShowStep(Math.Max(0,step-1));
+    private async void Advance(object s,RoutedEventArgs e)
+    {
+        try {
+            if(step==0 && !File.Exists(OpenPath.Text))throw new PanelException("请选择存在的 .vpspack 恢复包。");
+            if(step==1 && !verified){await VerifyPackage(); if(!verified)return;}
+            if(step==2){
+                if(string.IsNullOrWhiteSpace(Host.Text) || !ExitProfile.ValidHost(PublicHost.Text.Trim()))throw new PanelException("请填写目标主机及有效的新入口地址。");
+                if(Direct.IsChecked==true && (string.IsNullOrWhiteSpace(User.Text)||!int.TryParse(Port.Text,out var p)||p is <1 or >65535))throw new PanelException("请核对 SSH 用户和端口。");
+                ReviewTarget.Text=$"目标 VPS　{Host.Text}\n新入口　{PublicHost.Text}\n备份　{Path.GetFileName(OpenPath.Text)}\n{manifestSummary}\n\n将恢复入口身份、出口、规则和服务。目标已有服务时可能短暂中断。";
+            }
+            ShowStep(Math.Min(4,step+1));
+        } catch(Exception ex){Notice.Text=MainWindow.Message(ex);}
+    }
     internal void Attach(PanelSession value,CancellationToken token){
         session=value;lifetime=token;Assets.Text=value.AssetDirectory;
         SavePath.Text=Path.Combine(value.BackupDirectory,$"VPSPanel-{DateTime.Now:yyyyMMdd-HHmmss}.vpspack");
         if(value.IsDemo){ClientHost.Text="192.0.2.42";InspectButton.Visibility=Visibility.Collapsed;}
+        void RefreshHost()=>BackupHost.Text="当前主机　"+(value.Current?.Target.Host??"尚未读取")+"　·　最近快照及本地草稿";
+        value.Changed+=RefreshHost; RefreshHost();
         Events.ItemsSource=value.History();
     }
     private void Mode(object s,RoutedEventArgs e){
@@ -53,11 +96,13 @@ public partial class MigrationView : UserControl
             ExportNotice.Text=$"已验证 {m.Files.Length} 项文件 · Xray {m.XrayVersion} · Relay {m.RelayVersion}";OpenPath.Text=SavePath.Text;Password.Clear();Confirm.Clear();
         });
     }
-    internal void SetRestoreTarget(SshTarget target,bool direct){Direct.IsChecked=direct;Alias.IsChecked=!direct;Host.Text=target.Host;PublicHost.Text=target.Host;User.Text=target.User;Port.Text=(target.Port??22).ToString();OpenPath.Focus();}
-    private async void Verify(object s,RoutedEventArgs e)=>await Run(Notice,"正在验证恢复包…",async()=>{
+    internal void SetRestoreTarget(SshTarget target,bool direct){MigrationTabs.SelectedIndex=1;ShowStep(0);Direct.IsChecked=direct;Alias.IsChecked=!direct;Host.Text=target.Host;PublicHost.Text=target.Host;User.Text=target.User;Port.Text=(target.Port??22).ToString();OpenPath.Focus();}
+    private async void Verify(object s,RoutedEventArgs e)=>await VerifyPackage();
+    private Task VerifyPackage()=>Run(Notice,"正在验证恢复包…",async()=>{
         var file=OpenPath.Text;var pass=RestorePassword.Password;
         var pack=await Task.Run(()=>RecoveryPackage.Open(file,pass),lifetime);
-        Notice.Text=$"认证及全部 SHA-256 通过 · {pack.Manifest.Architecture} · {pack.Manifest.Files.Length} 项文件";
+        verified=true;
+        Notice.Text=manifestSummary=$"认证及全部 SHA-256 通过 · {pack.Manifest.Architecture} · {pack.Manifest.Files.Length} 项文件";
     });
     private async void Restore(object s,RoutedEventArgs e){
         if(session.IsDemo){Notice.Text="离线演示可导出和校验备份。";return;}

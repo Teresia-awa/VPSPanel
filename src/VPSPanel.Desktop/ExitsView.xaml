@@ -3,16 +3,13 @@
  <Grid>
   <Grid.ColumnDefinitions><ColumnDefinition Width="0.83*"/><ColumnDefinition Width="14"/><ColumnDefinition Width="1.17*"/></Grid.ColumnDefinitions>
   <DockPanel>
-   <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10"><Button DockPanel.Dock="Right" x:Name="BatchButton" Content="批量导入链接" Margin="6,0,0,0" Click="OpenBatch"/><Button DockPanel.Dock="Right" x:Name="AddButton" Content="＋ 添加出口" Click="Add"/><TextBlock Text="已配置出口" FontWeight="SemiBold" VerticalAlignment="Center" FontSize="18"/></DockPanel>
+   <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10"><Button DockPanel.Dock="Right" x:Name="BatchButton" Content="批量导入链接" Margin="6,0,0,0" Click="OpenBatch"/><Button DockPanel.Dock="Right" x:Name="AddButton" Content="＋ 添加出口" Click="Add"/><TextBlock Text="出口列表" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="出口列表" FontSize="18"/></DockPanel>
    <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" x:Name="ContextText" Margin="0,0,0,8" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-   <ListBox x:Name="List" SelectionChanged="SelectExit" BorderThickness="0" HorizontalContentAlignment="Stretch" Background="{x:Null}" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-    <ListBox.ItemTemplate><DataTemplate><Border Style="{StaticResource PanelCard}" Margin="0,3"><StackPanel>
-     <TextBlock Text="{Binding Name}" FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap"/>
-     <WrapPanel Margin="0,4,0,8"><TextBlock Text="{Binding Badge}"/><TextBlock Margin="12,0,0,0" Text="{Binding Status}" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/></WrapPanel>
-     <TextBlock TextWrapping="Wrap"><Run Text="连接域名　"/><Run Text="{Binding Host, Mode=OneWay}"/></TextBlock>
-     <TextBlock TextWrapping="Wrap"><Run Text="TLS 名称　"/><Run Text="{Binding Sni, Mode=OneWay}"/></TextBlock>
-     <TextBlock TextWrapping="Wrap"><Run Text="备用域名　"/><Run Text="{Binding AliasText, Mode=OneWay}"/></TextBlock>
-    </StackPanel></Border></DataTemplate></ListBox.ItemTemplate>
+   <TextBlock DockPanel.Dock="Top" Text="搜索名称、地址或协议" Style="{StaticResource MutedText}" Margin="0,0,0,4"/><DockPanel DockPanel.Dock="Top" Margin="0,0,0,6"><ComboBox x:Name="Filter" DockPanel.Dock="Right" Margin="6,0,0,0" SelectedIndex="0" SelectionChanged="FilterChanged"><ComboBoxItem>全部</ComboBoxItem><ComboBoxItem>已启用</ComboBoxItem><ComboBoxItem>已停用</ComboBoxItem></ComboBox><TextBox x:Name="Search" ToolTip="搜索名称、地址或协议" AutomationProperties.Name="搜索出口" TextChanged="FilterChanged"/></DockPanel>
+   <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,6"><Button Content="批量启用" Tag="on" Click="BatchToggle"/><Button Content="批量停用" Tag="off" Click="BatchToggle" Margin="6,0"/></WrapPanel>
+   <ListBox x:Name="List" SelectionMode="Extended" SelectionChanged="SelectExit" ItemContainerStyle="{StaticResource ListChoice}" PreviewMouseRightButtonDown="RightSelect" BorderThickness="0" HorizontalContentAlignment="Stretch" Background="{DynamicResource Card}" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+    <ListBox.ContextMenu><ContextMenu><MenuItem Header="编辑" Click="FocusEditor"/><MenuItem Header="复制为新出口" Click="CopyExit"/><MenuItem Header="启用" Tag="on" Click="BatchToggle"/><MenuItem Header="停用" Tag="off" Click="BatchToggle"/><MenuItem Header="预检 / 探活" Click="Probe"/><MenuItem Header="删除" Click="Delete"/></ContextMenu></ListBox.ContextMenu>
+    <ListBox.ItemTemplate><DataTemplate><DockPanel Margin="9,6"><TextBlock DockPanel.Dock="Right" VerticalAlignment="Center" FontFamily="{StaticResource MetricFont}"><TextBlock.Text><MultiBinding Converter="{StaticResource ExitHealth}"><Binding/><Binding Path="Tag" RelativeSource="{RelativeSource AncestorType=ListBox}"/></MultiBinding></TextBlock.Text></TextBlock><StackPanel><TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/><TextBlock FontSize="12" Foreground="{DynamicResource Muted}"><Run Text="{Binding Badge,Mode=OneWay}"/><Run Text="　"/><Run><Run.Style><Style TargetType="Run"><Setter Property="Text" Value="停用"/><Style.Triggers><DataTrigger Binding="{Binding Enabled}" Value="True"><Setter Property="Text" Value="启用"/></DataTrigger></Style.Triggers></Style></Run.Style></Run></TextBlock></StackPanel></DockPanel></DataTemplate></ListBox.ItemTemplate>
    </ListBox>
   </DockPanel>
   <Border Grid.Column="2" Style="{StaticResource PanelCard}">
@@ -21,14 +18,10 @@
     <Expander x:Name="ImportPane" Header="导入分享链接" Margin="0,0,0,10"><DockPanel Margin="3,8">
      <Button x:Name="ImportButton" DockPanel.Dock="Right" Content="解析链接" Margin="8,0,0,0" Click="Import"/><PasswordBox x:Name="Link" AutomationProperties.Name="节点分享链接"/>
     </DockPanel></Expander>
-    <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="12"/><ColumnDefinition/></Grid.ColumnDefinitions><StackPanel Margin="0,0,0,9"><TextBlock Text="出口名称" Margin="0,0,0,4"/><TextBox x:Name="ExitName" AutomationProperties.Name="出口名称"/></StackPanel><StackPanel Grid.Column="2"><StackPanel Margin="0,0,0,9"><TextBlock Text="稳定 ID · 创建后锁定" Margin="0,0,0,4"/><TextBox x:Name="StableId" AutomationProperties.Name="稳定 ID"/></StackPanel></StackPanel></Grid>
+<TabControl x:Name="EditorTabs" ItemContainerStyle="{StaticResource SnapshotTab}" BorderThickness="0"><TabItem Header="基础配置"><StackPanel Margin="2,14,2,4">    <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="12"/><ColumnDefinition/></Grid.ColumnDefinitions><StackPanel Margin="0,0,0,9"><TextBlock Text="出口名称" Margin="0,0,0,4"/><TextBox x:Name="ExitName" AutomationProperties.Name="出口名称"/></StackPanel><StackPanel Grid.Column="2"><StackPanel Margin="0,0,0,9"><TextBlock Text="稳定 ID · 创建后锁定" Margin="0,0,0,4"/><TextBox x:Name="StableId" AutomationProperties.Name="稳定 ID"/></StackPanel></StackPanel></Grid>
     <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="12"/><ColumnDefinition/></Grid.ColumnDefinitions><StackPanel><TextBlock Text="地址"/><TextBox x:Name="Host" AutomationProperties.Name="连接地址"/></StackPanel><StackPanel Grid.Column="2"><TextBlock Text="端口"/><TextBox x:Name="Port" AutomationProperties.Name="出口端口"/></StackPanel></Grid>
-    <TextBlock Text="备用二级域名" Margin="0,12,0,4"/><TextBox x:Name="Aliases" AcceptsReturn="True" MinHeight="54" MaxHeight="100" VerticalScrollBarVisibility="Auto" TextChanged="AliasesChanged" AutomationProperties.Name="备用域名，每行一个"/>
-    <DockPanel Margin="0,6,0,12"><Button x:Name="AliasButton" DockPanel.Dock="Right" Content="选作连接域名" Margin="8,0,0,0" Click="ChooseAlias"/><ComboBox x:Name="Candidates" AutomationProperties.Name="选择备用域名"/></DockPanel>
-    <CheckBox x:Name="EnabledBox" Content="启用此出口"/><CheckBox x:Name="Limit" Margin="0,8" Content="启用单出口双向限速"/>
-    <StackPanel IsEnabled="{Binding IsChecked, ElementName=Limit}"><Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="12"/><ColumnDefinition/></Grid.ColumnDefinitions><StackPanel Margin="0,0,0,9"><TextBlock Text="上传 Mbps" Margin="0,0,0,4"/><TextBox x:Name="Upload" AutomationProperties.Name="上传 Mbps"/></StackPanel><StackPanel Grid.Column="2"><StackPanel Margin="0,0,0,9"><TextBlock Text="下载 Mbps" Margin="0,0,0,4"/><TextBox x:Name="Download" AutomationProperties.Name="下载 Mbps"/></StackPanel></StackPanel></Grid></StackPanel>
-    <TextBlock Text="协议参数" FontWeight="SemiBold" Margin="0,12,0,4"/><ComboBox x:Name="Protocol" SelectionChanged="ProtocolChanged"/>
-    <StackPanel x:Name="TransportPanel">
+    <TextBlock Text="协议类型" FontWeight="SemiBold" Margin="0,12,0,4"/><ComboBox x:Name="Protocol" SelectionChanged="ProtocolChanged"/>
+<CheckBox Style="{StaticResource Switch}" x:Name="EnabledBox" Content="启用此出口" Margin="0,8,0,0"/></StackPanel></TabItem><TabItem Header="协议参数"><StackPanel Margin="2,14,2,4">    <StackPanel x:Name="TransportPanel">
      <TextBlock Text="传输"/><ComboBox ItemsSource="{Binding Networks}" SelectedItem="{Binding Network,Mode=TwoWay}"/>
      <TextBlock Text="安全层"/><ComboBox ItemsSource="{Binding Securities}" SelectedItem="{Binding Security,Mode=TwoWay}"/>
      <StackPanel Visibility="{Binding TlsField}"><TextBlock Text="TLS 名称（SNI）"/><TextBox x:Name="Sni"/></StackPanel>
@@ -46,9 +39,14 @@
      <StackPanel Margin="0,0,0,9"><TextBlock Text="公钥" Margin="0,0,0,4"/><TextBox x:Name="Public" AutomationProperties.Name="REALITY 公钥"/></StackPanel><Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="12"/><ColumnDefinition/></Grid.ColumnDefinitions><StackPanel Margin="0,0,0,9"><TextBlock Text="Short ID" Margin="0,0,0,4"/><TextBox x:Name="Short" AutomationProperties.Name="Short ID"/></StackPanel><StackPanel Grid.Column="2"><StackPanel Margin="0,0,0,9"><TextBlock Text="Fingerprint" Margin="0,0,0,4"/><TextBox x:Name="Fingerprint" AutomationProperties.Name="Fingerprint"/></StackPanel></StackPanel></Grid>
     </StackPanel></Expander>
     </StackPanel>
+</StackPanel></TabItem><TabItem Header="高级设置"><StackPanel Margin="2,14,2,4">    <TextBlock Text="备用二级域名" Margin="0,12,0,4"/><TextBox x:Name="Aliases" AcceptsReturn="True" MinHeight="54" MaxHeight="100" VerticalScrollBarVisibility="Auto" TextChanged="AliasesChanged" AutomationProperties.Name="备用域名，每行一个"/>
+    <DockPanel Margin="0,6,0,12"><Button x:Name="AliasButton" DockPanel.Dock="Right" Content="选作连接域名" Margin="8,0,0,0" Click="ChooseAlias"/><ComboBox x:Name="Candidates" AutomationProperties.Name="选择备用域名"/></DockPanel>
+<CheckBox Style="{StaticResource Switch}" x:Name="Limit" Margin="0,8" Content="启用单出口双向限速"/>
+    <StackPanel Visibility="{Binding IsChecked,ElementName=Limit,Converter={StaticResource BoolVisibility}}"><Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="12"/><ColumnDefinition/></Grid.ColumnDefinitions><StackPanel Margin="0,0,0,9"><TextBlock Text="上传 Mbps" Margin="0,0,0,4"/><TextBox x:Name="Upload" AutomationProperties.Name="上传 Mbps"/></StackPanel><StackPanel Grid.Column="2"><StackPanel Margin="0,0,0,9"><TextBlock Text="下载 Mbps" Margin="0,0,0,4"/><TextBox x:Name="Download" AutomationProperties.Name="下载 Mbps"/></StackPanel></StackPanel></Grid></StackPanel>
+</StackPanel></TabItem></TabControl>
     <TextBlock x:Name="ProbeText" Margin="0,6" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
     <WrapPanel><Button x:Name="ProbeButton" Content="预检 / 探活" Click="Probe" Margin="0,0,6,5"/><Button x:Name="SaveButton" Content="保存本地草稿" Click="Save" Margin="0,0,6,5"/><Button x:Name="DeleteButton" Content="删除出口" Click="Delete" Margin="0,0,0,5"/></WrapPanel>
-    <local:PublishView x:Name="Publisher"/>
+    <local:PublishView x:Name="Publisher" Visibility="Collapsed"/>
    </StackPanel></ScrollViewer>
   </Border>
  </Grid>

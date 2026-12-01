@@ -9,7 +9,7 @@ namespace VPSPanel.Desktop;
 
 public partial class DashboardView : UserControl
 {
-    private sealed record ExitRow(string Id,string Name,string Protocol,string Aliases,string Delay,string Health,string Score)
+    private sealed record ExitRow(string Id,string Name,string Protocol,string Aliases,string Delay,string Health,string Score,string Weight,double Share,string ShareText)
     {
         public string Icon=>Health switch { "健康"=>"\uE930","不可用"=>"\uE7BA",_=>"\uECCA" };
     }
@@ -21,7 +21,12 @@ public partial class DashboardView : UserControl
     private (SshTarget Target,bool Direct)? identity;
     private bool monitoring;
     private string? error;
-    internal event Action? ConnectionRequested, LimitsRequested;
+    internal event Action? LimitsRequested;
+    internal event Action<RelaySnapshot?>? SampleChanged;
+    internal DateTimeOffset? LastSample => history.LastOrDefault()?.Time;
+    internal string Status { get; private set; } = "";
+    internal string Stamp { get; private set; } = "";
+    internal void UpdateHeader() => Render();
     internal event Action<string,string>? FooterChanged;
 
     public DashboardView()
@@ -83,15 +88,9 @@ public partial class DashboardView : UserControl
             return l with {Assigned=(long)Math.Floor(t*5*part),Active=count,BytesPerSecond=d+u,
                 UploadBytesPerSecond=u,DownloadBytesPerSecond=d,LatencyMs=l.LatencyMs+2*Wave(29+i)};
         }).ToArray();
-        return new(time,t*5,links);
+        return new(time,t*5,links) { Affinity = [] };
     }
 
-    private async void RefreshClicked(object sender,RoutedEventArgs e)
-    {
-        if(session.Current==null){ConnectionRequested?.Invoke();return;}
-        monitoring=true;await RefreshAsync();UpdateTimer();
-    }
-    private void ConnectClicked(object sender,RoutedEventArgs e)=>ConnectionRequested?.Invoke();
     private void LimitsClicked(object sender,RoutedEventArgs e)=>LimitsRequested?.Invoke();
     internal async Task StartMonitoring()
     {
@@ -102,7 +101,7 @@ public partial class DashboardView : UserControl
         if(reading!=null || session.Current==null || lifetime.IsCancellationRequested)return;
         var key=identity;
         using var request=CancellationTokenSource.CreateLinkedTokenSource(lifetime);
-        reading=request;RefreshButton.IsEnabled=false;
+        reading=request;
         try{
             var sample=session.IsDemo?DemoSample(DateTimeOffset.UtcNow):await session.ReadRelayStatus(request.Token);
             if(request.IsCancellationRequested || key!=identity)return;
@@ -118,7 +117,7 @@ public partial class DashboardView : UserControl
         }catch(OperationCanceledException) when(request.IsCancellationRequested){}
         catch(Exception ex){if(key==identity){error=MainWindow.Message(ex);monitoring=false;}}
         finally{
-            reading=null;RefreshButton.IsEnabled=true;
+            reading=null;
             if(!lifetime.IsCancellationRequested){Render();UpdateTimer();}
         }
     }
@@ -128,15 +127,15 @@ public partial class DashboardView : UserControl
         var last=history.LastOrDefault();
         bool fresh=last!=null && error==null && DateTimeOffset.UtcNow-last.Time<=TimeSpan.FromSeconds(30);
         string tone=fresh?"SystemFillColorSuccessBrush":error!=null?"SystemFillColorCautionBrush":"TextFillColorSecondaryBrush";
-        Status.Text=session.IsDemo?"离线演示 · 运行中":host==null?"尚未连接 VPS":fresh?"已接管 VPS · 运行中":error!=null?"VPS 状态读取失败":"中转 VPS · 待刷新";
-        Stamp.Text=last==null?"":$"采样于 {last.Time.LocalDateTime:HH:mm:ss}";
-        StateDot.SetResourceReference(Shape.FillProperty,tone);
-        FooterChanged?.Invoke(host==null?"尚未选择中转机":$"{(session.IsDemo?"演示中转":host.Target.Host)} · {(fresh?"运行中":"待刷新")}",tone);
+        Status=session.IsDemo?(fresh?"离线演示 · 运行中":"离线演示 · 待刷新"):host==null?"尚未连接 VPS":fresh?"已接管 VPS · 运行中":error!=null?"VPS 状态读取失败":"中转 VPS · 待刷新";
+        Stamp=last==null?"":$"采样于 {last.Time.LocalDateTime:HH:mm:ss}";
+
+
         ReadError.Text=error;ReadError.Visibility=error==null?Visibility.Collapsed:Visibility.Visible;
         var sample=fresh?last:null;
         var seen=sample==null?Array.Empty<RelaySnapshot>():history.ToArray();
         ActiveCount.Text=sample?.Links.Sum(l=>l.Active).ToString("N0")??"—";
-        ActiveNote.Text=sample==null?"等待运行快照":"当前 TCP 连接与 UDP 会话";
+        ActiveNote.Text=sample==null?"等待运行快照":"TCP / UDP";
         var active=seen.Select(s=>new TrendPoint(s.Time,s.Links.Sum(l=>l.Active))).ToArray();
         ActiveTrend.Plot(active,active.Select(p=>p.First).DefaultIfEmpty(1).Max()*1.08,true);
         var total=session.IsDemo?new Bandwidth():host?.DeployedTotal;
@@ -144,8 +143,26 @@ public partial class DashboardView : UserControl
         LimitState.ToolTip=total?.Enabled==true?$"上传 {total.Upload:g} / 下载 {total.Download:g} Mbps":"查看最近读取的已部署限速设置";
         SchedulerState.Text=sample==null?"拥堵调度 · 待采样":sample.AutoError==null?"拥堵调度 · 正常运行":"拥堵调度 · 无健康上游";
         var profiles=host?.Workspace.Snapshot?.Editable??[];
+        LimitedExits.Text=host?.ManagedRevision==null?"单出口限速 · 待核对":$"已设限速 {profiles.Count(p=>p.Enabled && p.Limited)} 个出口";
+        if(sample?.Affinity!=null && sample.AutoError==null){
+            int yielded=sample.Links.Count(l=>!l.Direct && l.Healthy && l.BetterExit!=null);
+            if(yielded>0)SchedulerState.Text=$"拥堵调度 · {yielded} 个出口有持续占优的替代线路";
+        }
         var direct=host?.Workspace.Snapshot?.Outbounds.FirstOrDefault(e=>e.Kind=="中转直连")?.Tag;
         var ids=(sample?.Links.Select(l=>l.Id)??profiles.Select(p=>p.Id).Concat(direct==null?[]:[direct])).Distinct();
+        var assignments=new Dictionary<string,long>();
+        for (int i=1;i<seen.Length;i++){
+            var previous=seen[i-1].Links.ToDictionary(l=>l.Id,l=>l.Assigned);
+            foreach(var link in seen[i].Links)
+                if(previous.TryGetValue(link.Id,out var before))
+                    assignments[link.Id]=assignments.GetValueOrDefault(link.Id)+(link.Assigned>=before?link.Assigned-before:link.Assigned);
+        }
+        var count=assignments.Values.Sum();
+        var deployed=host?.Workspace.Snapshot?.ImportedPolicy;
+        Strategy.Text=deployed==null?"策略待核对":deployed.Scheduling==SchedulingMode.LatencyFirst?"低延迟优先":"均衡负载";
+        AffinityState.Text=sample?.Affinity==null?"同主域粘性 · 待核对":"同主域粘性 · 10 分钟";
+        var upstream=sample?.Links.Where(l=>!l.Direct).ToArray();
+        HealthyCount.Text=upstream==null?"—":$"{upstream.Count(l=>l.Healthy)} / {upstream.Length}";
         var rows=ids.Select(id=>{
             var link=sample?.Links.FirstOrDefault(l=>l.Id==id);
             var profile=profiles.FirstOrDefault(p=>p.Id==id);
@@ -153,13 +170,15 @@ public partial class DashboardView : UserControl
             var local=host?.Workspace.Items.FirstOrDefault(e=>e.Id==id);
             var aliases=local?.Aliases??profile?.Aliases;
             var name=(session.IsDemo?local?.Name:null)??profile?.Name??id;
+            double share=count==0?0:100d*assignments.GetValueOrDefault(id)/count;
+            bool scored=link!=null && sample?.Affinity!=null && !isDirect;
             return new ExitRow(id,isDirect?"中转直连":name,isDirect?"直连":profile?.Protocol??"—",
                 isDirect?"—":aliases==null?"—":$"{aliases.Length} 个",link?.LatencyMs>0?$"{link.LatencyMs:F0} ms":"—",
                 link==null?"待采样":profile?.Enabled==false?"已停用":link.Healthy?"健康":"不可用",
-                link == null || sample?.Affinity == null || isDirect ? "—" : $"{link.HealthScore:F0} / {link.Weight:F3}");
+                scored?$"{link!.HealthScore:F0}":"—",scored?$"{link!.Weight:F3}":"—",share,count==0?"—":$"{share:F0}%");
         }).ToArray();
-        ExitTable.ItemsSource=rows;HealthLines.ItemsSource=rows.Take(3);
-        HealthEmpty.Visibility=TableEmpty.Visibility=rows.Length==0?Visibility.Visible:Visibility.Collapsed;
+        ExitTable.ItemsSource=rows;
+        TableEmpty.Visibility=rows.Length==0?Visibility.Visible:Visibility.Collapsed;
         bool split=sample?.Links.Length>0 && sample.Links.All(l=>l.DownloadBytesPerSecond.HasValue && l.UploadBytesPerSecond.HasValue);
         var traffic=seen.Where(s=>!split||s.Links.All(l=>l.DownloadBytesPerSecond.HasValue && l.UploadBytesPerSecond.HasValue))
             .Select(s=>new TrendPoint(s.Time,s.Links.Sum(l=>split?l.DownloadBytesPerSecond!.Value:l.BytesPerSecond)/125000,
@@ -167,38 +186,17 @@ public partial class DashboardView : UserControl
         PrimaryRate.Text=sample==null?"等待采样":$"{(split?"下行":"合计")} {traffic[^1].First:0.##}";
         UpRate.Text=split?$"上行 {traffic[^1].Second:0.##}":"";
         UpDot.Visibility=split?Visibility.Visible:Visibility.Collapsed;
-        TrafficPlot.Plot(traffic,traffic.Select(p=>Math.Max(p.First,p.Second??0)).DefaultIfEmpty(1).Max()*1.12);
+        double ceiling=Math.Max(.01,traffic.Select(p=>Math.Max(p.First,p.Second??0)).DefaultIfEmpty(1).Max()*1.12);
+        TrafficPlot.Plot(traffic,ceiling);
+        AxisTop.Text=sample==null?"—":ceiling.ToString("0.##");
+        AxisMid.Text=sample==null?"—":(ceiling/2).ToString("0.##");
+        AxisStart.Text=sample?.Time.LocalDateTime.AddMinutes(-1).ToString("HH:mm:ss")??"60 秒前";
+        AxisMiddle.Text=sample?.Time.LocalDateTime.AddSeconds(-30).ToString("HH:mm:ss")??"";
+        AxisEnd.Text=sample?.Time.LocalDateTime.ToString("HH:mm:ss")??"现在";
         PlotEmpty.Text=traffic.Length==0?"刷新后显示速率趋势":traffic.Length==1?"正在累积采样…":"";
-        ShowShares(rows,seen);
-    }
-    private void ShowShares(ExitRow[] rows,RelaySnapshot[] samples)
-    {
-        ShareBar.Children.Clear();ShareBar.ColumnDefinitions.Clear();ShareLabels.Children.Clear();
-        var counts=rows.ToDictionary(r=>r.Id,_=>0L);
-        for(int i=1;i<samples.Length;i++){
-            var before=samples[i-1].Links.ToDictionary(l=>l.Id,l=>l.Assigned);
-            foreach(var link in samples[i].Links){
-                if(!counts.ContainsKey(link.Id)||!before.TryGetValue(link.Id,out long old))continue;
-                counts[link.Id]+=link.Assigned>=old?link.Assigned-old:link.Assigned;
-            }
-        }
-        long total=counts.Values.Sum();
-        ShareEmpty.Text=total>0?"":samples.Length<2?"等待新连接采样":"采样窗口内暂无新连接";
-        var nonzero=rows.Where(r=>counts[r.Id]>0).ToArray();
-        foreach(var (row,index) in rows.Select((r,i)=>(r,i))){
-            if(total==0)break;
-            double share=(double)counts[row.Id]/total;
-            string color=row.Protocol=="直连"?"TextFillColorSecondaryBrush":index%2==0?"OverviewDown":"OverviewUp";
-            double left=row==nonzero[0]?8:0,right=row==nonzero[^1]?8:0;
-            var segment=new Border{CornerRadius=new CornerRadius(left,right,right,left)};
-            segment.SetResourceReference(Border.BackgroundProperty,color);
-            ShareBar.ColumnDefinitions.Add(new(){Width=new GridLength(share,GridUnitType.Star)});
-            Grid.SetColumn(segment,index);ShareBar.Children.Add(segment);
-            var legend=new DockPanel{Margin=new(0,2,0,0)};
-            var percent=new TextBlock{Text=share.ToString("P0"),FontSize=12};DockPanel.SetDock(percent,Dock.Right);legend.Children.Add(percent);
-            var dot=new Ellipse{Width=8,Height=8,Margin=new(0,0,7,0)};dot.SetResourceReference(Shape.FillProperty,color);legend.Children.Add(dot);
-            legend.Children.Add(new TextBlock{Text=row.Name,FontSize=12,TextTrimming=TextTrimming.CharacterEllipsis,ToolTip=row.Name});
-            ShareLabels.Children.Add(legend);
-        }
+        DownloadRate.Text=split?$"{traffic[^1].First:0.00}":"—";
+        SampleChanged?.Invoke(sample);
+        FooterChanged?.Invoke(Status,tone);
+        UploadRate.Text=split?$"{traffic[^1].Second:0.00}":"—";
     }
 }
