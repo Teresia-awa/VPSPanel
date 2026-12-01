@@ -5,6 +5,9 @@
    <Border Style="{StaticResource PanelCard}">
     <StackPanel>
      <TextBlock Text="中转 VPS" FontSize="18" FontWeight="SemiBold"/>
+     <StackPanel x:Name="OpsPanel" Visibility="Collapsed" Margin="0,8"><TextBlock x:Name="OpsState" TextWrapping="Wrap"/>
+       <WrapPanel><Button x:Name="OpsAction" Click="OpenOperations"/><Button x:Name="RestoreAction" Margin="8,0" Content="使用已有 .vpspack 恢复迁移" Click="OpenRestore"/></WrapPanel>
+     </StackPanel>
      <StackPanel x:Name="LoginFields">
      <WrapPanel Margin="0,12,0,4">
       <RadioButton x:Name="AliasMode" Content="SSH 别名" GroupName="ConnectionMode" IsChecked="True" Checked="ModeChanged"/>

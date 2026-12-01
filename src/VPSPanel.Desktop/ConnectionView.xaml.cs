@@ -140,7 +140,11 @@ public partial class ConnectionView : UserControl
                 login = new(new(KeyPath.Text.Trim()), KeySecret.Password);
             }
             else if (direct) login = new(new(), LoginSecret.Password, Remember.IsChecked == true);
-            await session.ReadOnly(target, source.Token, login);
+            installation=null;operationLogin=null;OpsPanel.Visibility=Details.Visibility=Visibility.Collapsed;
+            var state=await session.InspectOperations(target,login,source.Token);
+            ShowOperations(state,login);
+            if(state.State==RemoteState.NoXrayDetected){Notice.Text="请选择初始化或恢复已有备份。";return;}
+            await session.ReadOnly(state.Target, source.Token, login);
             ShowSnapshot();
             if (direct && Remember.IsChecked == true && KeyMode.IsChecked != true)
             {
@@ -152,6 +156,29 @@ public partial class ConnectionView : UserControl
         }
         catch (Exception ex) { Notice.Text = MainWindow.Message(ex); }
         finally { operation = null; LoginFields.IsEnabled = ReadButton.IsEnabled = true; CancelButton.Visibility = Visibility.Collapsed; AlignActions(DirectMode.IsChecked==true && KeyMode.IsChecked!=true); }
+    }
+    private RemoteInstallation? installation;
+    private DirectLogin? operationLogin;
+    internal bool NeedsUpgrade=>installation?.State==RemoteState.RelayOutdated;
+    internal event Action<SshTarget,bool>? RestoreRequested;
+    private void OpenRestore(object s,RoutedEventArgs e){if(installation is {} m)RestoreRequested?.Invoke(m.Target,operationLogin!=null);}
+    private async void OpenOperations(object s,RoutedEventArgs e)
+    {
+        if(installation is not {} machine)return;
+        var dialog=new OperationsDialog(session,machine,operationLogin){Owner=Window.GetWindow(this)};
+        dialog.ShowDialog();if(!dialog.Completed)return;
+        try{
+            var state=await session.InspectOperations(machine.Target,operationLogin,lifetime);
+            await session.ReadOnly(state.Target,lifetime,operationLogin);
+            ShowOperations(state,operationLogin);ShowSnapshot();ConfigurationRead?.Invoke();
+        }catch(Exception ex){Notice.Text="操作已完成，刷新失败。"+MainWindow.Message(ex);}
+    }
+    private void ShowOperations(RemoteInstallation m,DirectLogin? login)
+    {
+        installation=m;operationLogin=login;OpsPanel.Visibility=Visibility.Visible;
+        OpsState.Text=m.State switch{RemoteState.RelayOutdated=>$"远端 Relay {m.Version}，目标 {RecoveryPackage.RelayVersion}",RemoteState.RelayUpToDate=>$"Relay {m.Version} 已是目标版本",RemoteState.NoXrayDetected=>"当前主机未安装 Xray 和 Relay",_=>"检测到运行中的 Xray，尚未接管"};
+        OpsAction.Content=OperationsDialog.ActionName(m.State);OpsAction.Visibility=m.State==RemoteState.RelayUpToDate?Visibility.Collapsed:Visibility.Visible;
+        RestoreAction.Visibility=m.State==RemoteState.NoXrayDetected?Visibility.Visible:Visibility.Collapsed;
     }
     private void Cancel(object sender, RoutedEventArgs e) => operation?.Cancel();
 }

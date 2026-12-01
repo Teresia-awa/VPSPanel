@@ -57,7 +57,10 @@ internal sealed class RelayServer(RoutingRuntime runtime)
                 using var lease = runtime.Open(dest.Host, false, token, healthyDns);
                 var ct = lease.Stop.Token;
                 TcpClient upstream;
-                try { (upstream, _) = await Socks.Connect(lease.Line.Lane.Port, 1, dest, ct); }
+                try {
+                    var outbound=await ResolveDirect(lease,dest);
+                    (upstream, _) = await Socks.Connect(lease.Line.Lane.Port, 1, outbound, ct);
+                }
                 catch { runtime.Observe(lease.Line.Lane.Tag, false, null); throw; }
                 using (upstream)
                 {
@@ -89,6 +92,12 @@ internal sealed class RelayServer(RoutingRuntime runtime)
         catch { lease.Stop.Cancel(); throw; }
     }
 
+    private static async Task<Destination> ResolveDirect(Lease lease,Destination destination)
+    {
+        if(lease.DirectResolvers==null || IPAddress.TryParse(destination.Host,out _))return destination;
+        var address=await BootstrapDns.Resolve(destination.Host,lease.DirectResolvers,lease.Stop.Token);
+        return destination with{Host=address.ToString()};
+    }
     private async Task Associate(Stream control, UdpClient incoming, Destination hint, CancellationToken token)
     {
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -116,14 +125,16 @@ internal sealed class RelayServer(RoutingRuntime runtime)
                         var lease = runtime.Open(dest.Host, true, ct);
                         try
                         {
+                            var outbound=await ResolveDirect(lease,dest);
                             var (tcp, bound) = await Socks.Connect(lease.Line.Lane.Port, 3, new("0.0.0.0", 0), lease.Stop.Token);
-                            flow = new(tcp, bound, lease); mappings[dest] = flow;
+                            flow = new(tcp, bound, lease, outbound==dest?null:outbound.Encode()); mappings[dest] = flow;
                             flow.Completion = Return(flow, dest, sender, incoming, mappings);
                         }
                         catch { runtime.Observe(lease.Line.Lane.Tag, false, null); lease.Dispose(); throw; }
                     }
                     int bytes = data.Length - 3 - header;
                     await runtime.Rates.Charge(flow.Lease.Line.Lane.Id, true, bytes, flow.Lease.Stop.Token);
+                    if(flow.ResolvedHeader is {} resolved)data=[0,0,0,..resolved,..data.AsSpan(3+header)];
                     await flow.Socket.SendAsync(data, flow.Lease.Stop.Token);
                     flow.Lease.Bytes(bytes, true);
                 }
@@ -139,9 +150,10 @@ internal sealed class RelayServer(RoutingRuntime runtime)
         public Lease Lease { get; }
         public UdpClient Socket { get; }
         public Task Completion = Task.CompletedTask;
-        public UdpFlow(TcpClient tcp, Destination bound, Lease lease)
+        public byte[]? ResolvedHeader { get; }
+        public UdpFlow(TcpClient tcp, Destination bound, Lease lease,byte[]? resolvedHeader)
         {
-            Control = tcp; Lease = lease;
+            Control = tcp; Lease = lease; ResolvedHeader=resolvedHeader;
             try
             {
                 if (!IPAddress.TryParse(bound.Host, out var ip) || (!ip.Equals(IPAddress.Any) && !IPAddress.IsLoopback(ip)) || bound.Port == 0)

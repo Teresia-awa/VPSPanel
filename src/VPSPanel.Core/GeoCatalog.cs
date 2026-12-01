@@ -36,6 +36,17 @@ public sealed class GeoCatalog(string directory)
     }
     private readonly Dictionary<string, Func<string, bool>> siteCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, Func<IPAddress, bool>> ipCache = new(StringComparer.OrdinalIgnoreCase);
+    internal static void ValidateAsset(string name,Stream stream)
+    {
+        try{
+            bool found=false;
+            IEnumerable<bool> records=name=="geoip.dat"
+                ? Serializer.DeserializeItems<Region>(stream,PrefixStyle.Base128,1).Select(r=>r.Code.Length>0 && r.Entries.All(e=>e.Ip.Length is 4 or 16 && e.Prefix>=0 && e.Prefix<=e.Ip.Length*8))
+                : Serializer.DeserializeItems<Site>(stream,PrefixStyle.Base128,1).Select(s=>s.Code.Length>0 && s.Entries.All(e=>e.Type is >=0 and <=3 && e.Value.Length>0));
+            foreach(bool valid in records){if(!valid)throw new InvalidDataException();found=true;}
+            if(!found || stream.Position!=stream.Length)throw new InvalidDataException();
+        }catch(Exception ex) when(ex is IOException or ProtoException or OverflowException or InvalidOperationException){throw new PanelException("Geo 数据文件结构无效。");}
+    }
     private T Load<T>(string file, Func<T, bool> match) where T : class
     {
         try

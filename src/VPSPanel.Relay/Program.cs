@@ -32,6 +32,9 @@ try
         return 0;
     }
     if (args is ["restore-unpack",var package,var target]) { await RestoreRuntime.Unpack(package,target); return 0; }
+    if (args is ["operations-kernel", var dirPath, var kernel]) { var f=Path.Combine(dirPath,"relay.json"); Disk.Write(f,JsonSerializer.Serialize(Disk.Read<RelayOptions>(f) with{Xray=kernel})); return 0; }
+    if (args is ["operations-health", var livePath]) { await RestoreRuntime.VerifySamples(livePath); return 0; }
+    if (args is ["operations-prepare", var candidate]) { await RestoreRuntime.Prepare(Path.GetFullPath(candidate)); return 0; }
     if (args is ["restore-check",var release]) { await RestoreRuntime.Check(release); return 0; }
     if (args is [("submit" or "submit-policy" or "submit-existing"), var folder, var planFile])
     {

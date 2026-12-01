@@ -12,11 +12,19 @@ public sealed class RemoteInspection(ISshTransport ssh)
         set -eu
         pid=$(systemctl show --property=MainPID --value "$1")
         case "$pid" in ''|0|*[!0-9]*) exit 1;; esac
-        bin=$(readlink -f "/proc/$pid/exe")
+        bin=$(readlink -f "/proc/$pid/exe") || {
+            bin=$(tr '\000' '\n' <"/proc/$pid/cmdline" | head -n 1)
+            case "$bin" in /*) ;; *) exit 1;; esac
+            test "$bin" -ef "/proc/$pid/exe" || exit 1
+        }
         case "${bin##*/}" in xray|xray-*|Xray) ;; *) exit 1;; esac
         "$bin" version | head -n 1
         printf '%s\n' "$bin"
-        readlink -f "/proc/$pid/cwd"
+        if ! cwd=$(readlink -f "/proc/$pid/cwd");then
+            cwd=$(systemctl show --property=WorkingDirectory --value "$1");cwd=${cwd:-/}
+            test "$cwd" -ef "/proc/$pid/cwd" || exit 1
+        fi
+        printf '%s\n' "$cwd"
         base64 -w0 "/proc/$pid/cmdline"
         """;
     public async Task<LiveRead> Read(SshTarget target, CancellationToken token)

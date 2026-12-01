@@ -3,7 +3,9 @@ param(
     [string]$Distribution = 'Ubuntu',
     [string]$OpenSshRoot = '/',
     [string]$RelayLinux = '-',
-    [string]$RecoveryAssets
+    [string]$RecoveryAssets,
+    [string]$OperationsPreviousRelay,
+    [string]$TestArtifacts
 )
 $ErrorActionPreference = 'Stop'
 if ($Distribution -notmatch '^[\w.-]+$') { throw 'Invalid WSL distribution name.' }
@@ -80,7 +82,14 @@ Host phase4-target
     [IO.File]::WriteAllText($config,[IO.File]::ReadAllText($config),[Text.UTF8Encoding]::new($false))
     $env:VPSPANEL_LOOPBACK_CONFIG = $config
     if($RelayLinux -ne '-'){$env:VPSPANEL_LAB_RELAY='1'} else {$env:VPSPANEL_LAB_RELAY=$null}
-    & dotnet test (Join-Path $PSScriptRoot '../../VPSPanel.slnx') -c Release --nologo
+    $filters=@('--filter','FullyQualifiedName!~OperationsLabTests')
+    if($OperationsPreviousRelay){
+        if(!$RecoveryAssets){throw 'Operations acceptance needs a disposable systemd target.'}
+        Copy-Item -LiteralPath $OperationsPreviousRelay -Destination (Join-Path $work 'previous-relay')
+        $filters=@('--filter','FullyQualifiedName~OperationsLabTests')
+    }
+    if($TestArtifacts){$filters+=@('--artifacts-path',$TestArtifacts)}
+    & dotnet test (Join-Path $PSScriptRoot '../../VPSPanel.slnx') -c Release --nologo @filters
     if ($LASTEXITCODE) { throw 'Phase 2 tests failed.' }
 } finally {
     $env:VPSPANEL_MIGRATION_ASSETS=$oldMigration

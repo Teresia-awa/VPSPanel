@@ -196,7 +196,7 @@ public sealed partial class PanelSession
             if(h.Version!=RecoveryPackage.KernelVersion)throw new PanelException("源主机 Xray 版本与恢复工具不兼容。");
             ct.ThrowIfCancellationRequested();
             progress?.Report("正在加密并重新打开恢复包，逐项核对摘要…");
-            var result=await Task.Run(()=>RecoveryPackage.Export(path,password,confirmation,items,splitCapable?RecoveryPackage.RelayVersion:RecoveryPackage.LegacyRelayVersion),ct);
+            var result=await Task.Run(()=>RecoveryPackage.Export(path,password,confirmation,items,splitCapable?hashes.GetValueOrDefault("relay-version","1.5.0"):RecoveryPackage.LegacyRelayVersion),ct);
             Record("导出","认证及全部文件摘要通过");return result;
         }catch(MaterialException ex){Record("导出",ex.Message);throw;}
         catch{Record("导出","未完成");throw;}
@@ -213,7 +213,7 @@ public sealed partial class PanelSession
         var plan=restored.Json<RelayPlan>("plan.json");
         if(plan.BootstrapDohResolvers!=null)
         {
-            if(restored.Manifest.RelayVersion!=RecoveryPackage.RelayVersion || plan.ManagedDohResolvers==null ||
+            if(restored.Manifest.RelayVersion is not (RecoveryPackage.RelayVersion or "1.5.0") || plan.ManagedDohResolvers==null ||
                 !plan.FollowHealthyDns || plan.DnsOnFailure!=DnsFailureAction.Reject)
                 throw new PanelException("恢复包的双栏 DoH 配置与 Relay 版本不匹配。");
             _=DohResolvers.Validate(plan.ManagedDohResolvers);

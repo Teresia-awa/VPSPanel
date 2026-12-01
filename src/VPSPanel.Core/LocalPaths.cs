@@ -64,10 +64,16 @@ public sealed class LocalPaths
 
     public string FindRecoveryAssets(string applicationDirectory)
     {
-        if (IsDevelopment) return AssetCache;
+        var cache = ReleasePackages.ActiveCache(this) ?? AssetCache;
+        if (IsDevelopment) return cache;
         string bundled = Path.Combine(applicationDirectory, "recovery-assets");
-        return File.Exists(Path.Combine(bundled, "assets.json")) &&
-            InstallationFiles.All(name => File.Exists(Path.Combine(bundled, name))) ? bundled : AssetCache;
+        if (File.Exists(Path.Combine(bundled, "assets.json")) && InstallationFiles.All(name => File.Exists(Path.Combine(bundled,name))))
+        {
+            if (!Directory.Exists(cache)) return bundled;
+            try { if (ReleasePackages.InspectLinux(bundled).Current) return bundled; }
+            catch (Exception ex) when (ex is IOException or PanelException or System.Text.Json.JsonException) { }
+        }
+        return cache;
     }
 
     public void CheckRepositoryLaunch(string applicationDirectory)

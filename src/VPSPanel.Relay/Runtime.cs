@@ -30,6 +30,7 @@ internal sealed class Lease : IDisposable
     internal CancellationTokenSource Stop { get; }
     internal bool Udp { get; }
     internal bool EncryptedDns { get; }
+    internal string[]? DirectResolvers { get; init; }
     internal long LastActivity = Stopwatch.GetTimestamp();
     internal Lease(RoutingRuntime owner, Line line, bool udp, bool encryptedDns, CancellationToken token)
     { runtime = owner; Line = line; Udp = udp; EncryptedDns = encryptedDns; Stop = CancellationTokenSource.CreateLinkedTokenSource(token); }
@@ -96,7 +97,7 @@ internal sealed class RoutingRuntime
     private Lease Admit(Lane lane, bool udp, bool dns, CancellationToken token)
     {
         var line = lines[lane.Tag];
-        var session = new Lease(this, line, udp, dns, token);
+        var session = new Lease(this, line, udp, dns, token) { DirectResolvers=state.Plan.HealthResolvers(lane.Id) };
         sessions.Add(session); line.Active++; line.Assigned++; return session;
     }
     internal void Release(Lease lease) { lock (gate) { if (sessions.Remove(lease)) lease.Line.Active--; } }

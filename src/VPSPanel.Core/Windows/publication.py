@@ -56,14 +56,17 @@ def bound_credential(unit, candidate):
 def binding(unit):
     restored = unit == "vpspanel-restored-xray"
     relay, args = service("vpspanel-restored-relay" if restored else "vpspanel-relay")
-    if args[1:] != ["serve", str(work)] or not (relay / "exe").samefile(work / "relay"):
+    installed = work / "relay"
+    if not installed.is_file():
+        installed = Path("/usr/local/bin/vpspanel-relay")
+    if args[1:] != ["serve", str(work)] or not (relay / "exe").samefile(installed):
         raise ValueError("relay identity")
     proc, args = service(unit)
     settings = json.loads((work / "relay.json").read_bytes())
     if not (proc / "exe").samefile(settings["Xray"]):
         raise ValueError("kernel identity")
     configs = [args[i+1] for i in range(len(args)-1) if args[i] in ("-c", "-config")]
-    source = work / "source.json" if restored else Path("/etc/xray-relay/config.json")
+    source = work / "source.json" if restored or (work / "operations-origin").is_file() else Path("/etc/xray-relay/config.json")
     candidate = str(work / "xray.json")
     credential = "/run/credentials/" + unit + ".service/config.json"
     if configs != [candidate] and not (configs == [credential] and bound_credential(unit, candidate)):

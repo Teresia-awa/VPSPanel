@@ -53,6 +53,7 @@ public partial class MigrationView : UserControl
             ExportNotice.Text=$"已验证 {m.Files.Length} 项文件 · Xray {m.XrayVersion} · Relay {m.RelayVersion}";OpenPath.Text=SavePath.Text;Password.Clear();Confirm.Clear();
         });
     }
+    internal void SetRestoreTarget(SshTarget target,bool direct){Direct.IsChecked=direct;Alias.IsChecked=!direct;Host.Text=target.Host;PublicHost.Text=target.Host;User.Text=target.User;Port.Text=(target.Port??22).ToString();OpenPath.Focus();}
     private async void Verify(object s,RoutedEventArgs e)=>await Run(Notice,"正在验证恢复包…",async()=>{
         var file=OpenPath.Text;var pass=RestorePassword.Password;
         var pack=await Task.Run(()=>RecoveryPackage.Open(file,pass),lifetime);

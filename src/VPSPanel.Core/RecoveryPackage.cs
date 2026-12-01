@@ -18,7 +18,7 @@ public sealed record OpenPackage(PackageManifest Manifest, Dictionary<string, by
 public static class RecoveryPackage
 {
     public const string KernelVersion = "26.10.31";
-    public const string RelayVersion = "1.5.0";
+    public const string RelayVersion = "1.6.0";
     public const string LegacyRelayVersion = "1.4.0";
     public static readonly IReadOnlyList<string> Required = Array.AsReadOnly(new[] {
         "source.json","portable.json","panel.json","plan.json","geoip.dat","geosite.dat","relay-geoip.dat","relay-geosite.dat","xray","relay" });
@@ -45,7 +45,7 @@ public static class RecoveryPackage
     private static void Validate(PackageManifest m)
     {
         if(m.Format!=1 || m.Architecture is not ("x86_64" or "aarch64") ||
-            m.XrayVersion!=KernelVersion || m.RelayVersion is not (RelayVersion or LegacyRelayVersion) || m.Files==null ||
+            m.XrayVersion!=KernelVersion || m.RelayVersion is not (RelayVersion or "1.5.0" or LegacyRelayVersion) || m.Files==null ||
             !m.Files.Select(f=>f.Name).SequenceEqual(Required) ||
             m.Files.Any(f=>f.Length<=0 || f.Length>MaxFile || f.Sha256.Length!=64 || !f.Sha256.All(Uri.IsHexDigit)) ||
             m.Files.Sum(f=>f.Length)>MaxTotal)throw new PanelException("版本清单不兼容、缺少文件或超过大小限制。");

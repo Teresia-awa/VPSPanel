@@ -33,6 +33,9 @@ public partial class MainWindow : Window
         if (session.IsDemo) Title += " · 离线演示";
         if (session.Paths.IsDevelopment) Title += " [DEV]";
         DataDirectoryText.Text = session.Paths.DataDirectory;
+        SettingsMaterials.Attach(session.Paths);
+        UpdateStatus.Text="当前版本 v"+ReleaseService.PanelVersion;
+        if(!session.Paths.IsDevelopment) Loaded+=async (_,_)=>await RefreshRelease(false);
         UpdateOverviewTheme();
         ThemePicker.SelectedValue = Panel.Preferences.Theme.ToString();
         try { session.Load(); }
@@ -46,8 +49,9 @@ public partial class MainWindow : Window
             Nav.SelectedIndex=2;RulesPage.OverallLimit.IsExpanded=true;RulesPage.OverallLimit.BringIntoView();
         };
         Overview.Attach(session,lifetime.Token);
+        HomePage.RestoreRequested+=(target,direct)=>{Nav.SelectedIndex=3;MigrationPage.SetRestoreTarget(target,direct);};
         HomePage.ConfigurationRead+=async ()=>{
-            if(Nav.SelectedIndex==0 && session.Current?.ManagedRevision!=null){
+            if(Nav.SelectedIndex==0 && !HomePage.NeedsUpgrade && session.Current?.ManagedRevision!=null){
                 ShowPage(false);await Overview.StartMonitoring();
             }
         };

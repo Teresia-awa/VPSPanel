@@ -63,6 +63,7 @@
           <Button x:Name="BackButton" Content="‹  返回总览" Visibility="Collapsed" Click="BackToOverview" Margin="0,0,12,0" VerticalAlignment="Center"/>
           <TextBlock x:Name="PageTitle" Text="首页" FontSize="24" FontWeight="SemiBold"/>
         </DockPanel>
+        <Button x:Name="UpdateBanner" Grid.Row="0" Visibility="Collapsed" HorizontalAlignment="Right" Click="ShowLatest" Panel.ZIndex="2" />
         <local:DashboardView x:Name="Overview" Grid.Row="1"/>
         <local:ConnectionView x:Name="HomePage" Grid.Row="1" Visibility="Collapsed"/>
         <local:ExitsView x:Name="ExitsPage" Grid.Row="1" Visibility="Collapsed"/>
@@ -84,6 +85,11 @@
               </StackPanel>
             </DockPanel>
           </Border>
+          <Border Style="{StaticResource PanelCard}" Margin="0,12,0,0"><StackPanel>
+            <TextBlock Text="面板版本与更新" FontWeight="SemiBold"/><TextBlock x:Name="UpdateStatus" TextWrapping="Wrap" Margin="0,4"/>
+            <WrapPanel><Button Content="检查更新" Click="CheckUpdate" Margin="0,0,6,0"/><Button Content="更新日志与下载" Click="ShowLatest" Margin="0,0,6,0"/><Button Content="导入本地桌面 ZIP" Click="ImportDesktop"/></WrapPanel>
+            <local:MaterialsView x:Name="SettingsMaterials" Margin="0,10,0,0"/>
+          </StackPanel></Border>
           <TextBlock Text="当前数据目录" FontWeight="SemiBold" Margin="0,16,0,4"/>
           <TextBlock x:Name="DataDirectoryText" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
           <TextBlock Text="分流" FontWeight="SemiBold" Margin="0,16,0,8"/>

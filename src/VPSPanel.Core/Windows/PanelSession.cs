@@ -57,8 +57,13 @@ public sealed partial class PanelSession(LocalPaths paths, Func<SshTarget, OpenS
         }
         activeLogin = null; Changed?.Invoke();
     }
-    private RemoteInspection Remote(SshTarget target, DirectLogin? direct) => new(direct == null
-        ? sshFactory?.Invoke(target) ?? new OpenSsh(target) : new DirectSsh(target, direct, access, ConfirmFingerprint));
+    private readonly HashSet<SshTarget> sudoTargets=[];
+    private ISshTransport SessionTransport(SshTarget target,DirectLogin? login)
+    {
+        ISshTransport raw=login==null?sshFactory?.Invoke(target)??new OpenSsh(target):new DirectSsh(target,login,access,ConfirmFingerprint);
+        return sudoTargets.Contains(target)?new SudoTransport(raw):raw;
+    }
+    private RemoteInspection Remote(SshTarget target,DirectLogin? login)=>new(SessionTransport(target,login));
 
     public async Task ReadOnly(SshTarget target, CancellationToken token, DirectLogin? direct = null)
     {
@@ -89,7 +94,7 @@ public sealed partial class PanelSession(LocalPaths paths, Func<SshTarget, OpenS
         var previous = book.Hosts.GetValueOrDefault(key);
         MigrationProfile? packageProfile=null;
         if(target.Service=="vpspanel-restored-xray" && read.ConfigPath=="/var/lib/vpspanel/xray.json"){
-            var io=direct==null?(ISshTransport)(sshFactory?.Invoke(target)??new OpenSsh(target)):new DirectSsh(target,direct,access,ConfirmFingerprint);
+            var io=SessionTransport(target,direct);
             var (json,_)=await io.ReadConfiguration("/var/lib/vpspanel/panel.json",token);
             packageProfile=JsonSerializer.Deserialize<MigrationProfile>(json)??throw new PanelException("迁移配置档案无效。");
         }
@@ -100,7 +105,7 @@ public sealed partial class PanelSession(LocalPaths paths, Func<SshTarget, OpenS
         PublishedState? managed=null;
         if (RecoveryLayout.Parse(read.RawJson)["api"]?["tag"]?.ToString()==RecoveryLayout.ApiTag)
         {
-            var io=direct==null?(ISshTransport)(sshFactory?.Invoke(target)??new OpenSsh(target)):new DirectSsh(target,direct,access,ConfirmFingerprint);
+            var io=SessionTransport(target,direct);
             managed=await PublicationRemote.Inspect(io,target,token);
             var source=(await io.ReadConfiguration(managed.Source,token)).Json;
             var original=XraySnapshot.Parse(source);
@@ -223,7 +228,7 @@ public sealed partial class PanelSession(LocalPaths paths, Func<SshTarget, OpenS
             if(secret==null)throw new PanelException("请先在首页完成本次登录。");
             login=new(h.Direct,secret);
         }
-        return h.Direct==null?sshFactory?.Invoke(h.Target)??new OpenSsh(h.Target):new DirectSsh(h.Target,login!,access,ConfirmFingerprint);
+        return SessionTransport(h.Target,h.Direct==null?null:login);
     }
 
     public async Task<RelaySnapshot> ReadRelayStatus(CancellationToken ct)

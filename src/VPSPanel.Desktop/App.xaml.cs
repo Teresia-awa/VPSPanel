@@ -31,6 +31,12 @@ public partial class App : Application
         }
         ApplyTheme(Preferences.Theme);
         MainWindow = new MainWindow(remaining.Contains("--demo") ? PanelSession.Demo(paths) : new PanelSession(paths));
+        if (Environment.GetEnvironmentVariable("VPSPANEL_STARTUP_EVENT") is { } signal &&
+            System.Text.RegularExpressions.Regex.IsMatch(signal, @"\ALocal\\VPSPanelReady-[a-f0-9]{32}\z"))
+        {
+            Environment.SetEnvironmentVariable("VPSPANEL_STARTUP_EVENT",null);
+            MainWindow.ContentRendered += (_,_) => { try { using var ready=EventWaitHandle.OpenExisting(signal); ready.Set(); } catch(WaitHandleCannotBeOpenedException) { } };
+        }
         MainWindow.Show();
     }
 

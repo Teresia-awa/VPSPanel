@@ -37,6 +37,11 @@ internal static class RestoreRuntime
             string first=await version.StandardOutput.ReadToEndAsync();await version.WaitForExitAsync();
             if(version.ExitCode!=0 || !first.StartsWith("Xray "+manifest.XrayVersion+" "))throw new PanelException("Xray 版本与清单不符。");
         }
+        Disk.Write(Path.Combine(dir,"manifest.json"),JsonSerializer.Serialize(manifest));
+        await Prepare(dir);
+    }
+    internal static async Task Prepare(string dir)
+    {
         var profile=Disk.Read<MigrationProfile>(Path.Combine(dir,"panel.json"));
         var plan=Disk.Read<RelayPlan>(Path.Combine(dir,"plan.json"));
         var rulesDir=Directory.CreateDirectory(Path.Combine(dir,"rules-geo")).FullName;
@@ -55,10 +60,25 @@ internal static class RestoreRuntime
         Disk.Write(Path.Combine(dir,"xray.json"),XrayManager.Compose(root.ToJsonString(),state,[],options.ListenPort).ToJsonString());
         Disk.Write(Path.Combine(dir,"committed.json"),JsonSerializer.Serialize(state));
         Disk.Write(Path.Combine(dir,"relay.json"),JsonSerializer.Serialize(options));
-        Disk.Write(Path.Combine(dir,"manifest.json"),JsonSerializer.Serialize(manifest));
         using var check=Start(dir,"run","-test","-c","xray.json");
         await Task.WhenAll(check.StandardOutput.ReadToEndAsync(),check.StandardError.ReadToEndAsync(),check.WaitForExitAsync());
         if(check.ExitCode!=0)throw new PanelException("恢复候选未通过 Xray 静态校验。");
+    }
+    internal static async Task VerifySamples(string dir)
+    {
+        var state=Disk.Read<RuntimeState>(Path.Combine(dir,"committed.json"));
+        var exits=state.Plan.Exits.Where(e=>e.Enabled).Select(e=>e.Id).ToHashSet();
+        var since=DateTimeOffset.UtcNow;
+        DateTimeOffset? first=null;
+        using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(75));
+        while(true){
+            await Task.Delay(500,timeout.Token);
+            var path=Path.Combine(dir,"status.json");if(!File.Exists(path))continue;
+            var sample=Disk.Read<RelaySnapshot>(path);
+            if(sample.Time<=since || !exits.SetEquals(sample.Links.Where(l=>l.Healthy && double.IsFinite(l.BytesPerSecond) && l.BytesPerSecond>=0).Select(l=>l.Id))){first=null;continue;}
+            if(first.HasValue && sample.Time>first.Value)return;
+            first=sample.Time;
+        }
     }
     internal static async Task Check(string destination)
     {
