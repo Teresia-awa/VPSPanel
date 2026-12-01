@@ -33,6 +33,7 @@ public partial class MigrationView : UserControl
             caption.SetResourceReference(TextBlock.ForegroundProperty,i==step?"Brand":"Muted");
             StepLabels.Items.Add(caption);
         }
+        PanelMotion.Enter(pages[step]);
         StepTitle.Text=Steps[step];
         PreviousStep.IsEnabled=step>0;
         NextStep.Visibility=step==4?Visibility.Collapsed:Visibility.Visible;

@@ -45,6 +45,6 @@
   <SolidColorBrush x:Key="SystemFillColorCautionBackgroundBrush" Color="#FAEED7"/>
   <SolidColorBrush x:Key="ChartUp" Color="#397F73"/>
   <SolidColorBrush x:Key="OverviewUp" Color="#397F73"/>
-  <SolidColorBrush x:Key="OnBrand" Color="#201814"/>
-  <SolidColorBrush x:Key="TextOnAccentFillColorPrimaryBrush" Color="#201814"/>
+  <SolidColorBrush x:Key="OnBrand" Color="#FFFFFF"/>
+  <SolidColorBrush x:Key="TextOnAccentFillColorPrimaryBrush" Color="#FFFFFF"/>
 </ResourceDictionary>

@@ -29,7 +29,7 @@
     </Border>
     <TextBlock DockPanel.Dock="Bottom" x:Name="GlobalNotice" Visibility="Collapsed" Margin="20,4" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
     <Border DockPanel.Dock="Bottom" x:Name="DraftBar" Visibility="Collapsed" Background="{DynamicResource Selected}" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Edge}" Padding="16,8"><DockPanel><Button DockPanel.Dock="Right" Content="预览差异并应用" Style="{StaticResource PanelAccentButton}" Click="ApplyDrafts"/><Button DockPanel.Dock="Right" Margin="0,0,8,0" Content="还原" Click="DiscardDrafts"/><TextBlock VerticalAlignment="Center" x:Name="DraftCount" TextWrapping="Wrap"/></DockPanel></Border>
-    <Grid Margin="{StaticResource PageInset}"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+    <Grid x:Name="PageContent" Margin="{StaticResource PageInset}"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
       <DockPanel x:Name="PageHeader" Margin="0,0,0,12"><Button x:Name="BackButton" Visibility="Collapsed" Click="BackToOverview" Content="返回" Margin="0,0,8,0" DockPanel.Dock="Left"/><Button x:Name="UpdateBanner" DockPanel.Dock="Right" Visibility="Collapsed" Click="ShowLatest"/><TextBlock x:Name="PageTitle" Text="首页总览" FontSize="27" FontWeight="SemiBold"/></DockPanel>
       <local:DashboardView x:Name="Overview" Grid.Row="1"/><local:ConnectionView x:Name="HomePage" Grid.Row="1" Visibility="Collapsed"/>
       <local:ExitsView x:Name="ExitsPage" Grid.Row="1" Visibility="Collapsed"/><local:RulesView x:Name="RulesPage" Grid.Row="1" Visibility="Collapsed"/><local:MigrationView x:Name="MigrationPage" Grid.Row="1" Visibility="Collapsed"/>

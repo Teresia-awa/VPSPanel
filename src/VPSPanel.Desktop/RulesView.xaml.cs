@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.IO;
 using System.Text.Json;
 using System.Windows;
@@ -10,7 +11,26 @@ namespace VPSPanel.Desktop;
 
 public partial class RulesView : UserControl
 {
-    private sealed record Row(string Id, string Name, bool Enabled, string Conditions, string Action, string Exit);
+    private sealed class Row(string id, string name, bool enabled, string conditions, string action, string exit) : INotifyPropertyChanged
+    {
+        public string Id { get; } = id;
+        public string Name { get; } = name;
+        public string Conditions { get; } = conditions;
+        public string Action { get; } = action;
+        public string Exit { get; } = exit;
+        public bool Enabled { get; private set; } = enabled;
+        public event PropertyChangedEventHandler? PropertyChanged;
+
+        public bool SameContent(Row other) =>
+            (Id, Name, Conditions, Action, Exit) == (other.Id, other.Name, other.Conditions, other.Action, other.Exit);
+
+        public void UpdateEnabled(bool value)
+        {
+            if (Enabled == value) return;
+            Enabled = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Enabled)));
+        }
+    }
     private sealed record DefaultChoice(RouteAction Action, string? Exit, string Label);
     private bool loadingChoices;
     private PanelSession session = null!;
@@ -40,9 +60,31 @@ public partial class RulesView : UserControl
     private void TestTarget(object s,RoutedEventArgs e)=>Evaluate();
     private void SearchRules(object s,RoutedEventArgs e)
     {
-        foreach(var grid in new[]{Rules,Groups}) if(grid?.ItemsSource!=null)
-            System.Windows.Data.CollectionViewSource.GetDefaultView(grid.ItemsSource).Filter=item=>item is Row r &&
-                (r.Name+" "+r.Conditions+" "+r.Exit).Contains(RuleQuery.Text.Trim(),StringComparison.OrdinalIgnoreCase);
+        FilterRows(Rules);
+        FilterRows(Groups);
+    }
+
+    private void FilterRows(DataGrid? grid)
+    {
+        if (grid?.ItemsSource == null) return;
+        var query = RuleQuery.Text.Trim();
+        System.Windows.Data.CollectionViewSource.GetDefaultView(grid.ItemsSource).Filter = item => item is Row r &&
+            (r.Name + " " + r.Conditions + " " + r.Exit).Contains(query, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void SetRows(DataGrid grid, Row[] next)
+    {
+        // Keep the switch and its running animation when only an enabled flag changed.
+        if (grid.ItemsSource is Row[] current && current.Length == next.Length &&
+            current.Zip(next).All(pair => pair.First.SameContent(pair.Second)))
+        {
+            for (int i = 0; i < current.Length; i++) current[i].UpdateEnabled(next[i].Enabled);
+            return;
+        }
+        var selected = (grid.SelectedItem as Row)?.Id;
+        grid.ItemsSource = next;
+        FilterRows(grid);
+        grid.SelectedItem = grid.Items.Cast<Row>().FirstOrDefault(r => r.Id == selected);
     }
     private string DnsPath(string target)
     {
@@ -78,16 +120,11 @@ public partial class RulesView : UserControl
         bool reloadLimit = previous?.Target != host.Target || previous?.Direct != host.Direct || previous?.Total != host.Total;
         previous = host;
         var p = host.Policy;
-        var ruleId=(Rules.SelectedItem as Row)?.Id;
-        var groupId=(Groups.SelectedItem as Row)?.Id;
-        Rules.ItemsSource = p.WebsiteRules.Select(r => new Row(r.Id, r.Name, r.Enabled, r.Group == null ? string.Join("、", r.Entries) : p.Groups.FirstOrDefault(g => g.Id == r.Group)?.Name ?? "—", Label(r.Action), r.Exit ?? "—")).ToArray();
-        Groups.ItemsSource = p.Groups.Select(g => new Row(g.Id, g.Name, g.Enabled, string.Join("、", g.Entries), "—", "—")).ToArray();
-        Rules.SelectedItem=Rules.Items.Cast<Row>().FirstOrDefault(r=>r.Id==ruleId);
-        Groups.SelectedItem=Groups.Items.Cast<Row>().FirstOrDefault(r=>r.Id==groupId);
+        SetRows(Rules, p.WebsiteRules.Select(r => new Row(r.Id, r.Name, r.Enabled, r.Group == null ? string.Join("、", r.Entries) : p.Groups.FirstOrDefault(g => g.Id == r.Group)?.Name ?? "—", Label(r.Action), r.Exit ?? "—")).ToArray());
+        SetRows(Groups, p.Groups.Select(g => new Row(g.Id, g.Name, g.Enabled, string.Join("、", g.Entries), "—", "—")).ToArray());
         if(reloadLimit){
             var limits = host.Total ?? new(); Limited.IsChecked = limits.Enabled; Up.Text = limits.Upload.ToString(); Down.Text = limits.Download.ToString();
         }
-        SearchRules(this,new RoutedEventArgs());
         LoadDefaultChoices(host);
         var review = host.Workspace.Snapshot?.ReviewOrders ?? [];
         Review.Text = review.Length == 0 ? "" : $"原配置第 {string.Join("、", review)} 条含其他匹配条件，保留在首页快照中，接管前需人工核对。";

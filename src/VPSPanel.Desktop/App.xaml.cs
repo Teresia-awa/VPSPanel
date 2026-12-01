@@ -30,8 +30,14 @@ public partial class App : Application
             MessageBox.Show("外观设置读取失败，本次跟随系统。", "VPS 代理管理面板");
         }
         EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent, new RoutedEventHandler((sender,args) => {
-            if(ReferenceEquals(sender,args.OriginalSource)) ColorCaption((Window)sender);
+            if (!ReferenceEquals(sender,args.OriginalSource)) return;
+            var window = (Window)sender;
+            ColorCaption(window);
+            if (window.Content is FrameworkElement content) PanelMotion.Enter(content);
         }));
+        EventManager.RegisterClassHandler(typeof(System.Windows.Controls.TabControl),
+            System.Windows.Controls.Primitives.Selector.SelectionChangedEvent,
+            new System.Windows.Controls.SelectionChangedEventHandler(PanelMotion.OnTabChanged));
         Microsoft.Win32.SystemEvents.UserPreferenceChanged += OnSystemAppearance;
         Exit += (_,_)=>Microsoft.Win32.SystemEvents.UserPreferenceChanged -= OnSystemAppearance;
         ApplyTheme(Preferences.Theme);

@@ -248,9 +248,12 @@ public partial class MainWindow : Window
     private void ShowPage(bool connection)
     {
         FrameworkElement[] pages=[Overview,ExitsPage,RulesPage,NetworkPage,MigrationPage,SettingsPage];
+        var next = connection ? HomePage : pages.ElementAtOrDefault(Nav.SelectedIndex);
+        bool entering = next?.Visibility == Visibility.Collapsed;
         for(int i=0;i<pages.Length;i++) pages[i].Visibility=!connection && Nav.SelectedIndex==i?Visibility.Visible:Visibility.Collapsed;
         HomePage.Visibility=BackButton.Visibility=connection?Visibility.Visible:Visibility.Collapsed;
         PageTitle.Text=connection?"远程配置快照":(Nav.SelectedItem as ListBoxItem)?.ToolTip?.ToString()??"首页总览";
+        if(entering) PanelMotion.Enter(PageContent);
     }
 
     private void OnThemeChanged(object sender, SelectionChangedEventArgs e)
