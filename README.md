@@ -153,4 +153,4 @@ dotnet run --project src/VPSPanel.Desktop -c Release -- --data-dir "$env:LOCALAP
 
 本仓库源码采用 [MIT 许可](LICENSE)。离线材料和桌面依赖的许可随各自发布包提供。
 
-完整规格、原机正式接管及回滚流程见 [VPS.md](VPS.md)。隔离验证入口见 [SSH 与迁移测试](tests/lab/test-phase2.ps1) 和 [双出口调度测试](tests/lab/test-stage3.ps1)。
+接管和回滚流程见上文「首次连接自己的 VPS」。隔离验证入口见 [SSH 与迁移测试](tests/lab/test-phase2.ps1) 和 [双出口调度测试](tests/lab/test-stage3.ps1)。
