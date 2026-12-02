@@ -9,10 +9,6 @@ TestResults/
 *.user
 *.suo
 
-# Local project documents
-/AGENTS.md
-/VPS.md
-
 # Private runtime data and connection material
 .env
 .env.*

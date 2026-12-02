@@ -153,4 +153,9 @@ dotnet run --project src/VPSPanel.Desktop -c Release -- --data-dir "$env:LOCALAP
 
 本仓库源码采用 [MIT 许可](LICENSE)。离线材料和桌面依赖的许可随各自发布包提供。
 
-接管和回滚流程见上文「首次连接自己的 VPS」。隔离验证入口见 [SSH 与迁移测试](tests/lab/test-phase2.ps1) 和 [双出口调度测试](tests/lab/test-stage3.ps1)。
+隔离验证入口见 [SSH 与迁移测试](tests/lab/test-phase2.ps1) 和 [双出口调度测试](tests/lab/test-stage3.ps1)。
+
+## 给 AI Agent 的项目文档
+
+- 开发、测试或部署前，先阅读项目的协作约定和操作权限边界。[AGENTS.md](AGENTS.md)
+- 实现或验收功能时，查阅功能规格、数据面设计，以及原机接管与回滚流程。[VPS.md](VPS.md)
